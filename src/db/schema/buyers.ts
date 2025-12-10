@@ -45,6 +45,11 @@ export const buyers = pgTable("buyers", {
     logs: string[];
   }>(),
 
+  socialInfo: jsonb("social_info").$type<{
+    handle?: string;
+    recentLocation?: string;
+  }>(),
+
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

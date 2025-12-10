@@ -162,8 +162,19 @@ export default function AgentDashboard({ leads }: AgentDashboardProps) {
             </main>
           </>
         ) : (
-          <div className="flex items-center justify-center h-full text-neutral-700">
-            <span className="font-serif italic">Select a client dossier</span>
+          <div className="flex flex-col items-center justify-center h-full text-neutral-600 space-y-4">
+            <div className="w-16 h-16 rounded-full bg-neutral-900 flex items-center justify-center">
+              <span className="text-3xl">📭</span>
+            </div>
+            <div className="text-center">
+              <h3 className="text-xl font-medium text-neutral-400 mb-2">
+                No leads selected
+              </h3>
+              <p className="max-w-xs mx-auto text-sm">
+                Select a lead from the sidebar to view their dossier, or capture
+                a new lead from the home page.
+              </p>
+            </div>
           </div>
         )}
       </div>

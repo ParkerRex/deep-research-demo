@@ -1,107 +1,106 @@
-"use client";
-
 import AgentDashboard from "@/components/AgentDashboard";
-import type { Buyer } from "@/types";
+import { db } from "@/db";
+import type {
+  Buyer,
+  ChatMessage,
+  ClientIntent,
+  FamilyMember,
+  LeadStatus,
+  SocialPost,
+  Thread,
+  TimelineEvent,
+} from "@/types";
 
-// Demo Leads Data (shown immediately)
-const INITIAL_LEADS: Buyer[] = [
-  {
-    id: "b1",
-    email: "archived-contact@example.invalid",
-    status: "qualified",
-    intent: "buy",
-    firstName: "Sarah",
-    lastName: "Chen",
-    marriageStatus: true,
-    spouseName: "David",
-    placeOfWork: "Nebula AI",
-    jobTitle: "VP of Engineering",
-    currentProperties: [
-      {
-        address: "123 Tech Hub Dr, SF",
-        estimatedValue: "$1.8M",
-        type: "Condo",
+export default async function DashboardPage() {
+  const buyersData = await db.query.buyers.findMany({
+    orderBy: (buyers, { desc }) => [desc(buyers.createdAt)],
+    with: {
+      threads: {
+        with: {
+          messages: {
+            orderBy: (messages, { asc }) => [asc(messages.createdAt)],
+          },
+        },
       },
-    ],
-    kids: [{ relation: "child", age: 4, notes: "Preschool age" }],
+      socialPosts: true,
+      familyMembers: true,
+      properties: true,
+      timelineEvents: {
+        orderBy: (events, { desc }) => [desc(events.createdAt)],
+      },
+    },
+  });
+
+  const leads: Buyer[] = buyersData.map((b) => ({
+    id: b.id,
+    email: b.email,
+    status: b.status as LeadStatus,
+    intent: b.intent as ClientIntent,
+    firstName: b.firstName,
+    lastName: b.lastName,
+    marriageStatus: b.marriageStatus ?? false,
+    spouseName: b.spouseName ?? undefined,
+    placeOfWork: b.placeOfWork ?? "",
+    jobTitle: b.jobTitle ?? undefined, // Ensure jobTitle is handled if null
+    currentProperties: b.properties.map((p) => ({
+      address: p.address,
+      estimatedValue: p.estimatedValue ?? "",
+      type: p.type ?? "",
+    })),
+    kids: b.familyMembers.map((f) => ({
+      relation: f.relation as "child" | "spouse",
+      age: f.age ?? undefined,
+      notes: f.notes ?? undefined,
+    })),
     social: {
-      handle: "@schen_code",
-      recentLocation: "San Francisco",
-      posts: [
-        {
-          platform: "Twitter",
-          content: "Excited for the new chapter in LA! ☀️",
-          date: "2 days ago",
-          sentiment: "positive",
-        },
-        {
-          platform: "LinkedIn",
-          content: "Proud to announce our Series B funding.",
-          date: "1 week ago",
-          sentiment: "positive",
-        },
-      ],
+      handle: b.socialInfo?.handle,
+      recentLocation: b.socialInfo?.recentLocation,
+      posts: b.socialPosts.map((p) => ({
+        platform: p.platform,
+        content: p.content,
+        date: p.date.toISOString(), // Assuming date is Date in DB
+        sentiment: p.sentiment as "positive" | "neutral" | "negative",
+      })),
     },
     assets: {
-      estimatedNetWorth: "$4.5M - $6M",
-      buyingPower: "High",
-      vehicles: ["Tesla Model X"],
+      estimatedNetWorth: b.assets?.estimatedNetWorth ?? "Unknown",
+      buyingPower:
+        (b.assets?.buyingPower as "High" | "Medium" | "Low") ?? "Medium",
+      vehicles: b.assets?.vehicles ?? [],
     },
     strategy: {
-      compliment: "Her rapid ascent to VP level at Nebula AI.",
-      commonGround: "Interest in sustainable tech architecture.",
-      suggestedApproach:
-        "Focus on modern amenities and home automation potential.",
+      compliment: b.strategy?.compliment ?? "",
+      commonGround: b.strategy?.commonGround ?? "",
+      suggestedApproach: b.strategy?.suggestedApproach ?? "",
     },
-    timeline: [
-      {
-        id: "t1",
-        type: "inquiry",
-        description: "Liked listing 8840 Lookout Mtn",
-        timestamp: "2023-10-25T09:00:00Z",
-      },
-      {
-        id: "t2",
-        type: "research",
-        description: "AI Dossier Generated",
-        timestamp: "2023-10-25T09:01:00Z",
-      },
-    ],
+    timeline: b.timelineEvents.map((t) => ({
+      id: t.id,
+      type: t.type as TimelineEvent["type"],
+      description: t.description,
+      timestamp: t.createdAt.toISOString(),
+    })),
+    threads: b.threads.map((t) => ({
+      id: t.id,
+      title: t.title,
+      type: t.type as "research" | "chat" | "cma",
+      messages: t.messages.map((m) => ({
+        id: m.id,
+        role: m.role as "user" | "model" | "system",
+        text: m.content,
+        timestamp: m.createdAt,
+      })),
+    })),
     researchProgress: {
-      osint: "complete",
-      gemini: "complete",
-      logs: [
-        "[OSINT] Scraped LinkedIn: Found Nebula AI connection.",
-        "[OSINT] Cross-ref Twitter: Moving signal detected.",
-        "[GEMINI] Synthesizing wealth indicators...",
-        "[GEMINI] Dossier complete.",
-      ],
+      osint:
+        (b.researchProgress?.osint as "pending" | "scanning" | "complete") ??
+        "pending",
+      gemini:
+        (b.researchProgress?.gemini as "pending" | "analyzing" | "complete") ??
+        "pending",
+      logs: b.researchProgress?.logs ?? [],
     },
-    threads: [
-      {
-        id: "thread1",
-        title: "Research Logs",
-        type: "research",
-        messages: [],
-      },
-      {
-        id: "thread2",
-        title: "Strategy Assistant",
-        type: "chat",
-        messages: [
-          {
-            id: "m1",
-            role: "model",
-            text: "I've analyzed Sarah's profile. She's a high-intent buyer. How can I help?",
-            timestamp: new Date("2023-10-25T09:05:00Z"),
-          },
-        ],
-      },
-    ],
-    createdAt: "2023-10-25T09:00:00Z",
-  },
-];
+    createdAt: b.createdAt.toISOString(),
+  }));
 
-export default function DashboardPage() {
-  return <AgentDashboard leads={INITIAL_LEADS} />;
+  return <AgentDashboard leads={leads} />;
 }

@@ -3,6 +3,7 @@
 import Image from "next/image";
 import type React from "react";
 import { useState } from "react";
+import { createLead } from "@/actions/create-lead";
 import type { Listing } from "@/types";
 import { HeartIcon, SearchIcon, XIcon } from "./Icons";
 
@@ -14,22 +15,32 @@ interface PublicHomeProps {
 
 export default function PublicHome({
   listings,
-  onInterest,
-  isGenerating,
-}: PublicHomeProps) {
+}: Omit<PublicHomeProps, "onInterest" | "isGenerating">) {
   const [selectedListing, setSelectedListing] = useState<Listing | null>(null);
   const [email, setEmail] = useState("");
   const [showModal, setShowModal] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
 
   const handleLike = (listing: Listing) => {
     setSelectedListing(listing);
     setShowModal(true);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (email && selectedListing) {
-      onInterest(email, selectedListing.id);
+      setIsGenerating(true);
+      const formData = new FormData();
+      formData.append("email", email);
+      formData.append("listingId", selectedListing.id);
+
+      try {
+        await createLead(formData);
+      } catch (error) {
+        console.error("Error creating lead:", error);
+        setIsGenerating(false);
+        // Ideally show error toast
+      }
     }
   };
 
