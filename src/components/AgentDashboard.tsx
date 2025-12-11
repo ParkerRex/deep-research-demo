@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { seedDemoData } from "@/actions/seed-demo";
 import { generateCMA } from "@/app/actions";
 import type { Buyer, LeadStatus, Thread } from "@/types";
 import Copilot from "./Copilot";
@@ -170,10 +171,24 @@ export default function AgentDashboard({ leads }: AgentDashboardProps) {
               <h3 className="text-xl font-medium text-neutral-400 mb-2">
                 No leads selected
               </h3>
-              <p className="max-w-xs mx-auto text-sm">
+              <p className="max-w-xs mx-auto text-sm mb-6">
                 Select a lead from the sidebar to view their dossier, or capture
                 a new lead from the home page.
               </p>
+              <button
+                type="button"
+                onClick={async () => {
+                  const result = await seedDemoData();
+                  if (result.success) {
+                    // But we need the LEADS prop to update first.
+                    // Let's just reload the page for simplicity in a demo tool.
+                    window.location.reload();
+                  }
+                }}
+                className="px-4 py-2 bg-neutral-800 hover:bg-neutral-700 text-neutral-300 rounded-md text-sm transition-colors"
+              >
+                Load Demo Data
+              </button>
             </div>
           </div>
         )}

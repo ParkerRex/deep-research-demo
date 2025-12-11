@@ -5,6 +5,7 @@ import type React from "react";
 import { useState } from "react";
 import { createLead } from "@/actions/create-lead";
 import type { Listing } from "@/types";
+import { AgentActivityLoader } from "./AgentActivityLoader";
 import { HeartIcon, SearchIcon, XIcon } from "./Icons";
 
 interface PublicHomeProps {
@@ -30,6 +31,11 @@ export default function PublicHome({
     e.preventDefault();
     if (email && selectedListing) {
       setIsGenerating(true);
+
+      // Artificial delay to let the agent animation play out
+      // 5 steps * 1.2s + 0.8s pause = 6.8s
+      await new Promise((resolve) => setTimeout(resolve, 6800));
+
       const formData = new FormData();
       formData.append("email", email);
       formData.append("listingId", selectedListing.id);
@@ -160,65 +166,76 @@ export default function PublicHome({
       {/* Lead Capture Modal */}
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fade-in">
-          <div className="bg-white rounded-2xl w-full max-w-md p-8 relative shadow-2xl">
-            <button
-              type="button"
-              onClick={() => setShowModal(false)}
-              className="absolute top-4 right-4 text-gray-400 hover:text-gray-900"
-            >
-              <XIcon className="w-6 h-6" />
-            </button>
+          <div className="bg-white rounded-2xl w-full max-w-md p-8 relative shadow-2xl transition-all duration-500">
+            {!isGenerating && (
+              <button
+                type="button"
+                onClick={() => setShowModal(false)}
+                className="absolute top-4 right-4 text-gray-400 hover:text-gray-900"
+              >
+                <XIcon className="w-6 h-6" />
+              </button>
+            )}
 
-            <div className="text-center mb-8">
-              <div className="w-12 h-12 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center mx-auto mb-4">
-                <HeartIcon fill="currentColor" className="w-6 h-6" />
-              </div>
-              <h3 className="text-2xl font-serif font-medium mb-2">
-                Unlock Full Details
-              </h3>
-              <p className="text-gray-500">
-                Enter your email to save this home and get a comprehensive
-                Comparative Market Analysis (CMA).
-              </p>
-            </div>
-
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label
-                  htmlFor="email-input"
-                  className="block text-sm font-medium text-gray-700 mb-1"
-                >
-                  Email Address
-                </label>
-                <input
-                  id="email-input"
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none transition-all"
+            {isGenerating ? (
+              <div className="py-4">
+                <AgentActivityLoader
+                  onComplete={() => {
+                    // The actual action is triggered in the effect or handled by the parent if needed.
+                    // But here, we just want to show the loader.
+                    // Since createLead is a server action that redirects, we can't easily "pause" it here
+                    // unless we wrap it.
+                    // We will rely on the "Activity" state handling inside the component logic above.
+                  }}
                 />
               </div>
-              <button
-                type="submit"
-                disabled={isGenerating}
-                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-3 rounded-lg transition-all flex items-center justify-center gap-2"
-              >
-                {isGenerating ? (
-                  <>
-                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                    Gathering Intelligence...
-                  </>
-                ) : (
-                  "See Full Details"
-                )}
-              </button>
-            </form>
-            <p className="text-xs text-center text-gray-400 mt-6">
-              By continuing, you agree to Aura's Terms of Service and Privacy
-              Policy.
-            </p>
+            ) : (
+              <>
+                <div className="text-center mb-8">
+                  <div className="w-12 h-12 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center mx-auto mb-4">
+                    <HeartIcon fill="currentColor" className="w-6 h-6" />
+                  </div>
+                  <h3 className="text-2xl font-serif font-medium mb-2">
+                    Unlock Full Details
+                  </h3>
+                  <p className="text-gray-500">
+                    Enter your email to save this home and get a comprehensive
+                    Comparative Market Analysis (CMA).
+                  </p>
+                </div>
+
+                <form onSubmit={handleSubmit} className="space-y-4">
+                  <div>
+                    <label
+                      htmlFor="email-input"
+                      className="block text-sm font-medium text-gray-700 mb-1"
+                    >
+                      Email Address
+                    </label>
+                    <input
+                      id="email-input"
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="you@example.com"
+                      className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none transition-all"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={isGenerating}
+                    className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-3 rounded-lg transition-all flex items-center justify-center gap-2"
+                  >
+                    See Full Details
+                  </button>
+                </form>
+                <p className="text-xs text-center text-gray-400 mt-6">
+                  By continuing, you agree to Aura's Terms of Service and
+                  Privacy Policy.
+                </p>
+              </>
+            )}
           </div>
         </div>
       )}
