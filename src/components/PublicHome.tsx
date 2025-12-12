@@ -62,11 +62,13 @@ export default function PublicHome({
 
         // In the demo, we route to the agent dashboard after capture.
         router.push(`/dashboard?leadId=${result.leadId}`);
+        setShowModal(false);
       } catch (error) {
         console.error("Error creating lead:", error);
         setSubmitMessage("Something went wrong — please try again.");
-        setIsGenerating(false);
         // Ideally show error toast
+      } finally {
+        setIsGenerating(false);
       }
     }
   };

@@ -1,5 +1,6 @@
 "use server";
 
+import { createHash } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
@@ -57,6 +58,60 @@ type InteractionResponse = {
   status?: string;
   outputs?: InteractionOutput[];
 };
+
+async function persistDeepResearchSnapshot(args: {
+  threadId: string;
+  interaction: InteractionResponse;
+  label: string;
+}) {
+  const compact = JSON.stringify(args.interaction);
+  const hash = createHash("sha256").update(compact).digest("hex").slice(0, 12);
+
+  const content = `Deep Research snapshot (${args.label})
+interactionId: ${args.interaction.id}
+status: ${args.interaction.status ?? "unknown"}
+hash: ${hash}
+
+${JSON.stringify(args.interaction, null, 2)}`;
+
+  const existing = await db.query.messages.findFirst({
+    where: and(
+      eq(messages.threadId, args.threadId),
+      eq(messages.content, content),
+    ),
+  });
+  if (existing) return;
+
+  await db.insert(messages).values({
+    threadId: args.threadId,
+    role: "system",
+    content,
+  });
+}
+
+async function persistLatestDeepResearchOutputText(args: {
+  threadId: string;
+  interaction: InteractionResponse;
+}) {
+  const outputs = args.interaction.outputs ?? [];
+  const latestText =
+    outputs.length > 0 ? outputs[outputs.length - 1]?.text : undefined;
+  if (typeof latestText !== "string" || !latestText.trim()) return;
+
+  const existing = await db.query.messages.findFirst({
+    where: and(
+      eq(messages.threadId, args.threadId),
+      eq(messages.content, latestText),
+    ),
+  });
+  if (existing) return;
+
+  await db.insert(messages).values({
+    threadId: args.threadId,
+    role: "model",
+    content: latestText,
+  });
+}
 
 function formatDeepResearchAuthHint(message: string) {
   // Make the most common Vertex/OAuth setup issues actionable in the UI/logs.
@@ -251,7 +306,7 @@ export async function createLead(formData: FormData) {
         .values({
           buyerId: newBuyer.id,
           title: "Deep Research Dossier",
-          type: "chat", // Using 'chat' so it appears in the chat window as requested
+          type: "research",
         })
         .returning();
 
@@ -305,10 +360,28 @@ export async function createLead(formData: FormData) {
       const initialInteraction =
         await createDeepResearchInteraction(filledPrompt);
 
+      console.log("[deep-research] create interaction payload", {
+        buyerId: newBuyer.id,
+        email,
+        interactionId: initialInteraction.id,
+        status: initialInteraction.status ?? "unknown",
+        outputsCount: initialInteraction.outputs?.length ?? 0,
+      });
+
       await db.insert(messages).values({
         threadId: researchThread.id,
         role: "system",
         content: `Deep Research started (interaction: ${initialInteraction.id}).`,
+      });
+
+      await persistDeepResearchSnapshot({
+        threadId: researchThread.id,
+        interaction: initialInteraction,
+        label: "create",
+      });
+      await persistLatestDeepResearchOutputText({
+        threadId: researchThread.id,
+        interaction: initialInteraction,
       });
 
       if (newBuyer.researchProgress) {
@@ -339,6 +412,29 @@ export async function createLead(formData: FormData) {
       const interaction = await getDeepResearchInteraction(
         initialInteraction.id,
       );
+      console.log("[deep-research] initial quick poll payload", {
+        buyerId: newBuyer.id,
+        email,
+        interactionId: interaction.id,
+        status: interaction.status ?? "unknown",
+        outputsCount: interaction.outputs?.length ?? 0,
+        latestTextLength:
+          (interaction.outputs?.[interaction.outputs.length - 1]?.text
+            ?.length ??
+            0) ||
+          0,
+      });
+
+      await persistDeepResearchSnapshot({
+        threadId: researchThread.id,
+        interaction,
+        label: "quick-poll",
+      });
+      await persistLatestDeepResearchOutputText({
+        threadId: researchThread.id,
+        interaction,
+      });
+
       const outputs = interaction.outputs ?? [];
       const finalText =
         outputs.length > 0 ? outputs[outputs.length - 1]?.text : undefined;

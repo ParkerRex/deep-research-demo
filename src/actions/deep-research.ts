@@ -1,5 +1,6 @@
 "use server";
 
+import { createHash } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
@@ -12,6 +13,60 @@ type InteractionResponse = {
   status?: string;
   outputs?: InteractionOutput[];
 };
+
+async function persistDeepResearchSnapshot(args: {
+  threadId: string;
+  interaction: InteractionResponse;
+  label: string;
+}) {
+  const compact = JSON.stringify(args.interaction);
+  const hash = createHash("sha256").update(compact).digest("hex").slice(0, 12);
+
+  const content = `Deep Research snapshot (${args.label})
+interactionId: ${args.interaction.id}
+status: ${args.interaction.status ?? "unknown"}
+hash: ${hash}
+
+${JSON.stringify(args.interaction, null, 2)}`;
+
+  const existing = await db.query.messages.findFirst({
+    where: and(
+      eq(messages.threadId, args.threadId),
+      eq(messages.content, content),
+    ),
+  });
+  if (existing) return;
+
+  await db.insert(messages).values({
+    threadId: args.threadId,
+    role: "system",
+    content,
+  });
+}
+
+async function persistLatestDeepResearchOutputText(args: {
+  threadId: string;
+  interaction: InteractionResponse;
+}) {
+  const outputs = args.interaction.outputs ?? [];
+  const latestText =
+    outputs.length > 0 ? outputs[outputs.length - 1]?.text : undefined;
+  if (typeof latestText !== "string" || !latestText.trim()) return;
+
+  const existing = await db.query.messages.findFirst({
+    where: and(
+      eq(messages.threadId, args.threadId),
+      eq(messages.content, latestText),
+    ),
+  });
+  if (existing) return;
+
+  await db.insert(messages).values({
+    threadId: args.threadId,
+    role: "model",
+    content: latestText,
+  });
+}
 
 async function getDeepResearchInteraction(id: string) {
   const auth = await getGeminiRequestAuthHeaders();
@@ -92,6 +147,27 @@ export async function refreshDeepResearch(leadId: string) {
     revalidatePath("/dashboard");
     return { ok: false, status: "error" as const, message };
   }
+
+  console.log("[deep-research] refreshDeepResearch payload", {
+    leadId,
+    interactionId: interaction.id,
+    status: interaction.status ?? "unknown",
+    outputsCount: interaction.outputs?.length ?? 0,
+    latestTextLength:
+      (interaction.outputs?.[interaction.outputs.length - 1]?.text?.length ??
+        0) ||
+      0,
+  });
+
+  await persistDeepResearchSnapshot({
+    threadId: thread.id,
+    interaction,
+    label: "refresh",
+  });
+  await persistLatestDeepResearchOutputText({
+    threadId: thread.id,
+    interaction,
+  });
 
   const outputs = interaction.outputs ?? [];
   const finalText =

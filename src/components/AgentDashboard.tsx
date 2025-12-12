@@ -6,6 +6,7 @@ import { generateCMA } from "@/app/actions";
 import type { Buyer, LeadStatus, Thread } from "@/types";
 import Copilot from "./Copilot";
 import { AssetsSignals } from "./dashboard/AssetsSignals";
+import { DeepResearchPanel } from "./dashboard/DeepResearchPanel";
 import { DossierHeader } from "./dashboard/DossierHeader";
 import { KeyMetricsRow } from "./dashboard/KeyMetricsRow";
 import { PersonalDossier } from "./dashboard/PersonalDossier";
@@ -146,6 +147,8 @@ export default function AgentDashboard({ leads }: AgentDashboardProps) {
             <main className="flex-1 overflow-y-auto p-8 custom-scrollbar">
               <div className="max-w-6xl mx-auto space-y-8">
                 <KeyMetricsRow lead={selectedLead} />
+
+                <DeepResearchPanel lead={selectedLead} />
 
                 <div className="grid grid-cols-12 gap-6">
                   <StrategyInsight strategy={selectedLead.strategy} />

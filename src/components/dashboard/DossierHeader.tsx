@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { refreshDeepResearch } from "@/actions/deep-research";
 import type { Buyer } from "@/types";
 import { DocumentIcon } from "../Icons";
@@ -14,6 +14,29 @@ interface DossierHeaderProps {
 export function DossierHeader({ lead, onGenerateCMA }: DossierHeaderProps) {
   const router = useRouter();
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+
+  // Demo-friendly auto-polling so the dashboard shows progress without user clicks.
+  useEffect(() => {
+    if (lead.researchProgress?.gemini === "complete") return;
+
+    let cancelled = false;
+    const interval = setInterval(async () => {
+      if (cancelled) return;
+      try {
+        const result = await refreshDeepResearch(lead.id);
+        if (cancelled) return;
+        if (result.ok) router.refresh();
+      } catch {
+        // Ignore transient polling errors; manual refresh button still exists.
+      }
+    }, 10_000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [lead.id, lead.researchProgress?.gemini, router]);
 
   return (
     <header className="h-20 border-b border-neutral-900 flex items-center justify-between px-8 bg-neutral-950/80 backdrop-blur-sm z-10">
@@ -30,9 +53,18 @@ export function DossierHeader({ lead, onGenerateCMA }: DossierHeaderProps) {
             disabled={isRefreshing}
             onClick={async () => {
               try {
+                setRefreshError(null);
                 setIsRefreshing(true);
-                await refreshDeepResearch(lead.id);
-                router.refresh();
+                const result = await refreshDeepResearch(lead.id);
+                if (result.ok) {
+                  router.refresh();
+                } else {
+                  setRefreshError(
+                    "message" in result && typeof result.message === "string"
+                      ? result.message
+                      : `Refresh failed: ${result.status}`,
+                  );
+                }
               } finally {
                 setIsRefreshing(false);
               }
@@ -49,6 +81,14 @@ export function DossierHeader({ lead, onGenerateCMA }: DossierHeaderProps) {
         >
           <DocumentIcon className="w-3 h-3" /> Generate CMA
         </button>
+        {refreshError && (
+          <span
+            className="text-xs text-red-400 max-w-[420px] truncate"
+            title={refreshError}
+          >
+            {refreshError}
+          </span>
+        )}
       </div>
     </header>
   );
