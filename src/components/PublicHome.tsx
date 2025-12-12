@@ -1,9 +1,10 @@
 "use client";
 
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import type React from "react";
 import { useState } from "react";
-import { createLead } from "@/actions/create-lead";
+import { checkLeadEmail, createLead } from "@/actions/create-lead";
 import type { Listing } from "@/types";
 import { AgentActivityLoader } from "./AgentActivityLoader";
 import { HeartIcon, SearchIcon, XIcon } from "./Icons";
@@ -17,10 +18,13 @@ interface PublicHomeProps {
 export default function PublicHome({
   listings,
 }: Omit<PublicHomeProps, "onInterest" | "isGenerating">) {
+  const router = useRouter();
   const [selectedListing, setSelectedListing] = useState<Listing | null>(null);
   const [email, setEmail] = useState("");
   const [showModal, setShowModal] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [alreadyHeardFromYou, setAlreadyHeardFromYou] = useState(false);
+  const [submitMessage, setSubmitMessage] = useState<string | null>(null);
 
   const handleLike = (listing: Listing) => {
     setSelectedListing(listing);
@@ -30,20 +34,37 @@ export default function PublicHome({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (email && selectedListing) {
+      setSubmitMessage(null);
+
+      const normalizedEmail = email.trim().toLowerCase();
+      const { exists } = await checkLeadEmail(normalizedEmail);
+      setAlreadyHeardFromYou(exists);
+
       setIsGenerating(true);
 
       // Artificial delay to let the agent animation play out
       // 5 steps * 1.2s + 0.8s pause = 6.8s
-      await new Promise((resolve) => setTimeout(resolve, 6800));
+      await new Promise((resolve) => setTimeout(resolve, exists ? 1200 : 6800));
 
       const formData = new FormData();
-      formData.append("email", email);
+      formData.append("email", normalizedEmail);
       formData.append("listingId", selectedListing.id);
 
       try {
-        await createLead(formData);
+        const result = await createLead(formData);
+        if (result.alreadyExisted) {
+          setSubmitMessage(
+            "We already have your request — we’ll reach out shortly.",
+          );
+        } else {
+          setSubmitMessage("Got it — generating your full details now.");
+        }
+
+        // In the demo, we route to the agent dashboard after capture.
+        router.push(`/dashboard?leadId=${result.leadId}`);
       } catch (error) {
         console.error("Error creating lead:", error);
+        setSubmitMessage("Something went wrong — please try again.");
         setIsGenerating(false);
         // Ideally show error toast
       }
@@ -231,6 +252,16 @@ export default function PublicHome({
                     Enter your email to save this home and get a comprehensive
                     Comparative Market Analysis (CMA).
                   </p>
+                  {alreadyHeardFromYou && (
+                    <p className="text-xs text-white/70 mt-4">
+                      We already heard from you — we’ll reach out shortly.
+                    </p>
+                  )}
+                  {submitMessage && (
+                    <p className="text-xs text-white/70 mt-4">
+                      {submitMessage}
+                    </p>
+                  )}
                 </div>
 
                 <form onSubmit={handleSubmit} className="space-y-4">
