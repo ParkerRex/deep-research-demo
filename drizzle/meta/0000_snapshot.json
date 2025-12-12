@@ -46,12 +46,8 @@
           "name": "buyer_properties_buyer_id_buyers_id_fk",
           "tableFrom": "buyer_properties",
           "tableTo": "buyers",
-          "columnsFrom": [
-            "buyer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["buyer_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -172,9 +168,7 @@
         "buyers_email_unique": {
           "name": "buyers_email_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "email"
-          ]
+          "columns": ["email"]
         }
       },
       "policies": {},
@@ -229,12 +223,8 @@
           "name": "family_members_buyer_id_buyers_id_fk",
           "tableFrom": "family_members",
           "tableTo": "buyers",
-          "columnsFrom": [
-            "buyer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["buyer_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -358,12 +348,8 @@
           "name": "messages_thread_id_threads_id_fk",
           "tableFrom": "messages",
           "tableTo": "threads",
-          "columnsFrom": [
-            "thread_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["thread_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -423,12 +409,8 @@
           "name": "social_posts_buyer_id_buyers_id_fk",
           "tableFrom": "social_posts",
           "tableTo": "buyers",
-          "columnsFrom": [
-            "buyer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["buyer_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -491,12 +473,8 @@
           "name": "threads_buyer_id_buyers_id_fk",
           "tableFrom": "threads",
           "tableTo": "buyers",
-          "columnsFrom": [
-            "buyer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["buyer_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -551,12 +529,8 @@
           "name": "timeline_events_buyer_id_buyers_id_fk",
           "tableFrom": "timeline_events",
           "tableTo": "buyers",
-          "columnsFrom": [
-            "buyer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["buyer_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -572,50 +546,27 @@
     "public.client_intent": {
       "name": "client_intent",
       "schema": "public",
-      "values": [
-        "buy",
-        "sell",
-        "invest"
-      ]
+      "values": ["buy", "sell", "invest"]
     },
     "public.lead_status": {
       "name": "lead_status",
       "schema": "public",
-      "values": [
-        "lead",
-        "qualified",
-        "viewing",
-        "offer",
-        "buyer",
-        "closed"
-      ]
+      "values": ["lead", "qualified", "viewing", "offer", "buyer", "closed"]
     },
     "public.message_role": {
       "name": "message_role",
       "schema": "public",
-      "values": [
-        "user",
-        "model",
-        "system"
-      ]
+      "values": ["user", "model", "system"]
     },
     "public.sentiment": {
       "name": "sentiment",
       "schema": "public",
-      "values": [
-        "positive",
-        "neutral",
-        "negative"
-      ]
+      "values": ["positive", "neutral", "negative"]
     },
     "public.thread_type": {
       "name": "thread_type",
       "schema": "public",
-      "values": [
-        "research",
-        "chat",
-        "cma"
-      ]
+      "values": ["research", "chat", "cma"]
     },
     "public.event_type": {
       "name": "event_type",
