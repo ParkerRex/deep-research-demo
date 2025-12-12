@@ -1,9 +1,9 @@
 "use server";
 
-import { GoogleGenAI, type Schema, Type } from "@google/genai";
+import type { Schema } from "@google/genai";
+import { Type } from "@google/genai";
+import { geminiGenerateContent } from "@/lib/gemini";
 import type { Buyer } from "@/types";
-
-const genAI = new GoogleGenAI({ apiKey: process.env.API_KEY || "" });
 
 const buyerSchema: Schema = {
   type: Type.OBJECT,
@@ -116,10 +116,10 @@ export async function generateDossier(email: string): Promise<Partial<Buyer>> {
     - Intent: Are they looking to buy, sell, or invest?
   `;
 
-  const result = await genAI.models.generateContent({
+  const result = await geminiGenerateContent({
     model,
     contents: prompt,
-    config: {
+    generationConfig: {
       responseMimeType: "application/json",
       responseSchema: buyerSchema,
       temperature: 0.8,
@@ -147,7 +147,7 @@ export async function generateCMA(lead: Buyer): Promise<string> {
     Do not use markdown formatting like bolding. Keep it professional and direct.
   `;
 
-  const result = await genAI.models.generateContent({
+  const result = await geminiGenerateContent({
     model,
     contents: prompt,
   });
@@ -179,12 +179,10 @@ export async function chatWithCopilot(
     parts: [{ text: msg.text }],
   }));
 
-  const result = await genAI.models.generateContent({
+  const result = await geminiGenerateContent({
     model,
     contents,
-    config: {
-      systemInstruction,
-    },
+    systemInstruction,
   });
 
   return result.text || "I couldn't generate a response.";

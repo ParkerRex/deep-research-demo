@@ -104,11 +104,6 @@ async function persistLatestDeepResearchOutputText(args: {
 
 async function getDeepResearchInteraction(id: string) {
   const auth = await getGeminiRequestAuthHeaders();
-  if (auth.kind !== "oauth") {
-    throw new Error(
-      "Deep Research requires GOOGLE_SERVICE_ACCOUNT_JSON(_BASE64). API keys are not supported for the Interactions API.",
-    );
-  }
 
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/interactions/${encodeURIComponent(id)}`,

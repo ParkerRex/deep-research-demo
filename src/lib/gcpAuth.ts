@@ -44,38 +44,24 @@ export async function getGoogleOAuthAccessToken(): Promise<string | null> {
   return (await auth.getAccessToken()) || null;
 }
 
-export async function getGeminiRequestAuthHeaders(): Promise<
-  | { kind: "oauth"; headers: Record<string, string> }
-  | { kind: "apiKey"; headers: Record<string, string> }
-> {
+export async function getGeminiRequestAuthHeaders(): Promise<{
+  headers: Record<string, string>;
+}> {
   const projectForBilling =
     process.env.GOOGLE_GEMINI_USER_PROJECT ||
     process.env.GOOGLE_CLOUD_USER_PROJECT ||
     "";
 
   const token = await getGoogleOAuthAccessToken();
-  if (token) {
-    return {
-      kind: "oauth",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...(projectForBilling
-          ? { "x-goog-user-project": projectForBilling }
-          : {}),
-      },
-    };
+  if (!token) {
+    throw new Error(
+      "Missing OAuth credentials. Set GOOGLE_SERVICE_ACCOUNT_JSON(_BASE64). API keys are not supported in this app.",
+    );
   }
 
-  const apiKey =
-    process.env.GOOGLE_API_KEY ||
-    process.env.GEMINI_API_KEY ||
-    process.env.API_KEY ||
-    "";
-
   return {
-    kind: "apiKey",
     headers: {
-      ...(apiKey ? { "x-goog-api-key": apiKey } : {}),
+      Authorization: `Bearer ${token}`,
       ...(projectForBilling
         ? { "x-goog-user-project": projectForBilling }
         : {}),

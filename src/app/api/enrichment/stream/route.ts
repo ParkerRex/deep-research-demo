@@ -3,7 +3,7 @@ import { db } from "@/db";
 import { ensureDbSchema } from "@/db/ensure";
 import { buyers, messages, threads } from "@/db/schema";
 import { ENRICHMENT_MODEL, enrichmentProposalSchema } from "@/lib/enrichment";
-import { genAI } from "@/lib/gemini";
+import { geminiGenerateContent } from "@/lib/gemini";
 
 export const runtime = "nodejs";
 
@@ -25,25 +25,6 @@ function isNonNull<T>(value: T): value is NonNullable<T> {
 
 function asArray(value: unknown): unknown[] | null {
   return Array.isArray(value) ? value : null;
-}
-
-function extractChunkText(chunk: unknown): string {
-  if (typeof chunk === "string") return chunk;
-  const rec = asRecord(chunk);
-  if (!rec) return "";
-
-  if (typeof rec.text === "string") return rec.text;
-
-  const candidates = asArray(rec.candidates);
-  const first = candidates?.[0];
-  const firstRec = asRecord(first);
-  const content = asRecord(firstRec?.content);
-  const parts = asArray(content?.parts);
-  const firstPart = asRecord(parts?.[0]);
-  const partText = firstPart?.text;
-  if (typeof partText === "string") return partText;
-
-  return "";
 }
 
 async function ensureEnrichmentThread(args: { leadId: string }) {
@@ -195,57 +176,21 @@ Rules:
 
 Input dossier (markdown):\n\n${dossierText}`;
 
-        const resultStream = await genAI.models.generateContentStream({
+        // Use the same service-account OAuth flow as Deep Research (no API keys).
+        const result = await geminiGenerateContent({
           model: ENRICHMENT_MODEL,
           contents: prompt,
-          config: {
+          generationConfig: {
             responseMimeType: "application/json",
             responseSchema: enrichmentProposalSchema,
           },
+          abortSignal: req.signal,
         });
 
-        let jsonText = "";
-        const iterable = resultStream as unknown as AsyncIterable<unknown>;
-        for await (const chunk of iterable) {
-          if (req.signal.aborted) break;
-          const text = extractChunkText(chunk);
-          if (!text) continue;
-          jsonText += text;
-          send("delta", { text });
-        }
+        const jsonText = result.text || "{}";
+        send("delta", { text: jsonText });
 
-        if (req.signal.aborted) {
-          try {
-            await db
-              .update(buyers)
-              .set({ enrichmentStatus: "idle", updatedAt: new Date() })
-              .where(eq(buyers.id, leadId));
-          } catch {
-            // ignore
-          }
-          controller.close();
-          return;
-        }
-
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(jsonText);
-        } catch {
-          // Sometimes the SDK stream returns non-concatenatable chunks; fall back to a non-stream call.
-          const fallback = await genAI.models.generateContent({
-            model: ENRICHMENT_MODEL,
-            contents: prompt,
-            config: {
-              responseMimeType: "application/json",
-              responseSchema: enrichmentProposalSchema,
-            },
-          });
-          const fallbackText =
-            typeof (fallback as unknown as { text?: unknown }).text === "string"
-              ? (fallback as unknown as { text: string }).text
-              : "{}";
-          parsed = JSON.parse(fallbackText);
-        }
+        const parsed: unknown = JSON.parse(jsonText);
 
         const parsedRec = asRecord(parsed) ?? {};
         const extracted = asRecord(parsedRec.extracted) ?? {};
