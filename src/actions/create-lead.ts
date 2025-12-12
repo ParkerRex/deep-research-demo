@@ -80,9 +80,9 @@ function formatDeepResearchAuthHint(message: string) {
 
 async function createDeepResearchInteraction(input: string) {
   const auth = await getGeminiRequestAuthHeaders();
-  if (auth.kind === "apiKey" && !auth.headers["x-goog-api-key"]) {
+  if (auth.kind !== "oauth") {
     throw new Error(
-      "Missing Gemini auth. Set GOOGLE_SERVICE_ACCOUNT_JSON(_BASE64) or GEMINI_API_KEY.",
+      "Deep Research requires GOOGLE_SERVICE_ACCOUNT_JSON(_BASE64). API keys are not supported for the Interactions API.",
     );
   }
 
@@ -116,9 +116,9 @@ async function createDeepResearchInteraction(input: string) {
 
 async function getDeepResearchInteraction(id: string) {
   const auth = await getGeminiRequestAuthHeaders();
-  if (auth.kind === "apiKey" && !auth.headers["x-goog-api-key"]) {
+  if (auth.kind !== "oauth") {
     throw new Error(
-      "Missing Gemini auth. Set GOOGLE_SERVICE_ACCOUNT_JSON(_BASE64) or GEMINI_API_KEY.",
+      "Deep Research requires GOOGLE_SERVICE_ACCOUNT_JSON(_BASE64). API keys are not supported for the Interactions API.",
     );
   }
 
@@ -277,13 +277,20 @@ export async function createLead(formData: FormData) {
   if (shouldStartResearch) {
     // Mark research as running so the dashboard can reflect it immediately.
     if (newBuyer.researchProgress) {
+      const latestBuyer = await db.query.buyers.findFirst({
+        where: eq(buyers.id, newBuyer.id),
+        columns: { researchProgress: true },
+      });
+      const currentProgress =
+        latestBuyer?.researchProgress ?? newBuyer.researchProgress;
+
       await db
         .update(buyers)
         .set({
           researchProgress: {
-            ...newBuyer.researchProgress,
+            ...currentProgress,
             gemini: "analyzing",
-            logs: [...newBuyer.researchProgress.logs, "Deep Research started"],
+            logs: [...currentProgress.logs, "Deep Research started"],
           },
           updatedAt: new Date(),
         })
@@ -305,13 +312,20 @@ export async function createLead(formData: FormData) {
       });
 
       if (newBuyer.researchProgress) {
+        const latestBuyer = await db.query.buyers.findFirst({
+          where: eq(buyers.id, newBuyer.id),
+          columns: { researchProgress: true },
+        });
+        const currentProgress =
+          latestBuyer?.researchProgress ?? newBuyer.researchProgress;
+
         await db
           .update(buyers)
           .set({
             researchProgress: {
-              ...newBuyer.researchProgress,
+              ...currentProgress,
               logs: [
-                ...newBuyer.researchProgress.logs,
+                ...currentProgress.logs,
                 `Deep Research interaction created: ${initialInteraction.id}`,
               ],
             },
@@ -336,16 +350,20 @@ export async function createLead(formData: FormData) {
         });
 
         if (newBuyer.researchProgress) {
+          const latestBuyer = await db.query.buyers.findFirst({
+            where: eq(buyers.id, newBuyer.id),
+            columns: { researchProgress: true },
+          });
+          const currentProgress =
+            latestBuyer?.researchProgress ?? newBuyer.researchProgress;
+
           await db
             .update(buyers)
             .set({
               researchProgress: {
-                ...newBuyer.researchProgress,
+                ...currentProgress,
                 gemini: "complete",
-                logs: [
-                  ...newBuyer.researchProgress.logs,
-                  "Deep Research complete",
-                ],
+                logs: [...currentProgress.logs, "Deep Research complete"],
               },
               updatedAt: new Date(),
             })
@@ -388,14 +406,21 @@ Gemini is currently unavailable for this environment, so this is a locally-gener
       });
 
       if (newBuyer.researchProgress) {
+        const latestBuyer = await db.query.buyers.findFirst({
+          where: eq(buyers.id, newBuyer.id),
+          columns: { researchProgress: true },
+        });
+        const currentProgress =
+          latestBuyer?.researchProgress ?? newBuyer.researchProgress;
+
         await db
           .update(buyers)
           .set({
             researchProgress: {
-              ...newBuyer.researchProgress,
+              ...currentProgress,
               gemini: "complete",
               logs: [
-                ...newBuyer.researchProgress.logs,
+                ...currentProgress.logs,
                 `Deep Research unavailable: ${(error as Error).message}`,
                 "Demo fallback dossier generated",
               ],

@@ -15,9 +15,9 @@ type InteractionResponse = {
 
 async function getDeepResearchInteraction(id: string) {
   const auth = await getGeminiRequestAuthHeaders();
-  if (auth.kind === "apiKey" && !auth.headers["x-goog-api-key"]) {
+  if (auth.kind !== "oauth") {
     throw new Error(
-      "Missing Gemini auth. Set GOOGLE_SERVICE_ACCOUNT_JSON(_BASE64) or GEMINI_API_KEY.",
+      "Deep Research requires GOOGLE_SERVICE_ACCOUNT_JSON(_BASE64). API keys are not supported for the Interactions API.",
     );
   }
 
@@ -79,7 +79,10 @@ export async function refreshDeepResearch(leadId: string) {
         .set({
           researchProgress: {
             ...buyer.researchProgress,
-            logs: [...buyer.researchProgress.logs, `Deep Research refresh failed: ${message}`],
+            logs: [
+              ...buyer.researchProgress.logs,
+              `Deep Research refresh failed: ${message}`,
+            ],
           },
           updatedAt: new Date(),
         })
@@ -91,12 +94,16 @@ export async function refreshDeepResearch(leadId: string) {
   }
 
   const outputs = interaction.outputs ?? [];
-  const finalText = outputs.length > 0 ? outputs[outputs.length - 1]?.text : undefined;
+  const finalText =
+    outputs.length > 0 ? outputs[outputs.length - 1]?.text : undefined;
 
   if (interaction.status === "completed" && typeof finalText === "string") {
     // Avoid duplicating the final report.
     const existingFinal = await db.query.messages.findFirst({
-      where: and(eq(messages.threadId, thread.id), eq(messages.content, finalText)),
+      where: and(
+        eq(messages.threadId, thread.id),
+        eq(messages.content, finalText),
+      ),
     });
 
     if (!existingFinal) {
@@ -127,4 +134,3 @@ export async function refreshDeepResearch(leadId: string) {
 
   return { ok: true, status: interaction.status ?? "unknown" };
 }
-
