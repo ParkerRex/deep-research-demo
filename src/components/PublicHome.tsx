@@ -42,9 +42,8 @@ export default function PublicHome({
 
       setIsGenerating(true);
 
-      // Artificial delay to let the agent animation play out
-      // 5 steps * 1.2s + 0.8s pause = 6.8s
-      await new Promise((resolve) => setTimeout(resolve, exists ? 1200 : 6800));
+      // Small delay so the loading state is visible.
+      await new Promise((resolve) => setTimeout(resolve, exists ? 400 : 800));
 
       const formData = new FormData();
       formData.append("email", normalizedEmail);
@@ -231,15 +230,7 @@ export default function PublicHome({
 
             {isGenerating ? (
               <div className="py-4">
-                <AgentActivityLoader
-                  onComplete={() => {
-                    // The actual action is triggered in the effect or handled by the parent if needed.
-                    // But here, we just want to show the loader.
-                    // Since createLead is a server action that redirects, we can't easily "pause" it here
-                    // unless we wrap it.
-                    // We will rely on the "Activity" state handling inside the component logic above.
-                  }}
-                />
+                <AgentActivityLoader />
               </div>
             ) : (
               <>

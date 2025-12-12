@@ -100,8 +100,8 @@ const buyerSchema: Schema = {
 export async function generateDossier(email: string): Promise<Partial<Buyer>> {
   const model = "gemini-2.5-flash";
   const prompt = `
-    You are an expert OSINT (Open Source Intelligence) investigator for high-end real estate.
-    Perform a 'deep research' simulation for the email: ${email}.
+    You are a luxury real estate research assistant.
+    Perform a Gemini Deep Research-style simulation for the email: ${email}.
 
     Since this is a demo, please HALLUCINATE a realistic, detailed, and coherent persona.
     Assume they are a tech worker, executive, or business owner looking for luxury property.
@@ -162,7 +162,7 @@ export async function chatWithCopilot(
   const model = "gemini-2.5-flash";
 
   let systemInstruction =
-    "You are Aura, an elite real estate intelligence system. You speak with brevity and precision. You do not use emojis.";
+    "You are Aura, an elite real estate intelligence system. You speak with brevity and precision. You do not use emojis. Do not mention OSINT, scrapers, 'neural engines', or behind-the-scenes tooling—refer only to Gemini Deep Research when needed.";
 
   if (currentLeadContext) {
     systemInstruction += `

@@ -31,7 +31,7 @@ export function Sidebar({
               AURA
             </h1>
             <span className="text-[10px] text-neutral-600 uppercase tracking-[0.2em]">
-              OSINT Dashboard
+              Client Dashboard
             </span>
           </div>
         ) : (

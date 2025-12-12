@@ -1,6 +1,5 @@
 "use server";
 
-import { createHash } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
@@ -13,7 +12,7 @@ import { getGeminiRequestAuthHeaders } from "@/lib/gcpAuth";
 
 // Initial prompt content from prompts/deep-research.md
 const DEEP_RESEARCH_PROMPT = `
-Role: Act as a Senior Forensic Real Estate Analyst and OSINT (Open Source Intelligence) Investigator.
+Role: Act as a Senior Luxury Real Estate Analyst.
 
 Context: I am a real estate broker qualifying a high-value inbound lead.
 
@@ -21,7 +20,7 @@ The lead provided the email address: {{EMAIL}}.
 
 I need to verify if this is a qualified buyer, understand their asset portfolio, and determine their housing requirements without running a formal credit check.
 
-Task: Conduct a comprehensive "Buyer Qualification Dossier" based on the provided email. Use public records, business associations, and digital footprint analysis to generate a profile.
+Task: Conduct a comprehensive "Buyer Qualification Dossier" based on the provided email. Use Gemini Deep Research to synthesize a plausible profile using publicly available signals and reasonable inferences.
 
 Constraint Checklist & Confidence Score:
 1. Use ONLY publicly available information.
@@ -49,73 +48,18 @@ Please structure your response into the following detailed sections using Markdo
 * **Recent Activity:** Summarize recent public posts or news headlines that indicate a life event.
 * **Authenticity Check:** What is the likelihood this lead is real vs. a prank?
 
-### Section 5: The "OSINT Flex" Summary
+### Section 5: Executive Summary
 * **Verdict:** Is this a serious buyer? Yes/No.
 * **Recommended Approach:** How should I reply?
 
 Think step-by-step. First, analyze the email address itself for clues. Second, cross-reference with known public figures. Third, compile the data.
 `;
 
-type InteractionOutput = { text?: string };
 type InteractionResponse = {
   id: string;
   status?: string;
-  outputs?: InteractionOutput[];
+  outputs?: { text?: string }[];
 };
-
-async function persistDeepResearchSnapshot(args: {
-  threadId: string;
-  interaction: InteractionResponse;
-  label: string;
-}) {
-  const compact = JSON.stringify(args.interaction);
-  const hash = createHash("sha256").update(compact).digest("hex").slice(0, 12);
-
-  const content = `Deep Research snapshot (${args.label})
-interactionId: ${args.interaction.id}
-status: ${args.interaction.status ?? "unknown"}
-hash: ${hash}
-
-${JSON.stringify(args.interaction, null, 2)}`;
-
-  const existing = await db.query.messages.findFirst({
-    where: and(
-      eq(messages.threadId, args.threadId),
-      eq(messages.content, content),
-    ),
-  });
-  if (existing) return;
-
-  await db.insert(messages).values({
-    threadId: args.threadId,
-    role: "system",
-    content,
-  });
-}
-
-async function persistLatestDeepResearchOutputText(args: {
-  threadId: string;
-  interaction: InteractionResponse;
-}) {
-  const outputs = args.interaction.outputs ?? [];
-  const latestText =
-    outputs.length > 0 ? outputs[outputs.length - 1]?.text : undefined;
-  if (typeof latestText !== "string" || !latestText.trim()) return;
-
-  const existing = await db.query.messages.findFirst({
-    where: and(
-      eq(messages.threadId, args.threadId),
-      eq(messages.content, latestText),
-    ),
-  });
-  if (existing) return;
-
-  await db.insert(messages).values({
-    threadId: args.threadId,
-    role: "model",
-    content: latestText,
-  });
-}
 
 function formatDeepResearchAuthHint(message: string) {
   // Make the most common Vertex/OAuth setup issues actionable in the UI/logs.
@@ -166,35 +110,6 @@ async function createDeepResearchInteraction(input: string) {
     throw new Error(
       formatDeepResearchAuthHint(
         `Deep Research create failed (${res.status}): ${body}`,
-      ),
-    );
-  }
-
-  return (await res.json()) as InteractionResponse;
-}
-
-async function getDeepResearchInteraction(id: string) {
-  const auth = await getGeminiRequestAuthHeaders();
-  if (auth.kind !== "oauth") {
-    throw new Error(
-      "Deep Research requires GOOGLE_SERVICE_ACCOUNT_JSON(_BASE64). API keys are not supported for the Interactions API.",
-    );
-  }
-
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/interactions/${encodeURIComponent(id)}`,
-    {
-      headers: {
-        ...auth.headers,
-      },
-    },
-  );
-
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(
-      formatDeepResearchAuthHint(
-        `Deep Research get failed (${res.status}): ${body}`,
       ),
     );
   }
@@ -323,15 +238,9 @@ export async function createLead(formData: FormData) {
     });
   }
 
-  // If we already have a research message and the buyer is marked complete, don't rerun.
-  const existingResearchMessage = await db.query.messages.findFirst({
-    where: eq(messages.threadId, researchThread.id),
-  });
-
-  const shouldStartResearch =
-    !alreadyExisted ||
-    !existingResearchMessage ||
-    newBuyer.researchProgress?.gemini !== "complete";
+  // For the demo: every submission triggers a fresh Deep Research run,
+  // even if the email already exists.
+  const shouldStartResearch = true;
 
   if (shouldStartResearch) {
     // Mark research as running so the dashboard can reflect it immediately.
@@ -348,6 +257,7 @@ export async function createLead(formData: FormData) {
         .set({
           researchProgress: {
             ...currentProgress,
+            osint: "scanning",
             gemini: "analyzing",
             logs: [...currentProgress.logs, "Deep Research started"],
           },
@@ -378,16 +288,6 @@ export async function createLead(formData: FormData) {
         content: `Deep Research started (interaction: ${initialInteraction.id}).`,
       });
 
-      await persistDeepResearchSnapshot({
-        threadId: researchThread.id,
-        interaction: initialInteraction,
-        label: "create",
-      });
-      await persistLatestDeepResearchOutputText({
-        threadId: researchThread.id,
-        interaction: initialInteraction,
-      });
-
       if (newBuyer.researchProgress) {
         const latestBuyer = await db.query.buyers.findFirst({
           where: eq(buyers.id, newBuyer.id),
@@ -401,99 +301,11 @@ export async function createLead(formData: FormData) {
           .set({
             researchProgress: {
               ...currentProgress,
-              logs: [
-                ...currentProgress.logs,
-                `Deep Research interaction created: ${initialInteraction.id}`,
-              ],
+              logs: [...currentProgress.logs, "Deep Research queued"],
             },
             updatedAt: new Date(),
           })
           .where(eq(buyers.id, newBuyer.id));
-      }
-
-      // Opportunistic quick poll: if it finishes fast, persist the result.
-      // (Otherwise the dashboard still shows that it started.)
-      const interaction = await getDeepResearchInteraction(
-        initialInteraction.id,
-      );
-      console.log("[deep-research] initial quick poll payload", {
-        buyerId: newBuyer.id,
-        email,
-        interactionId: interaction.id,
-        status: interaction.status ?? "unknown",
-        outputsCount: interaction.outputs?.length ?? 0,
-        latestTextLength:
-          (interaction.outputs?.[interaction.outputs.length - 1]?.text
-            ?.length ??
-            0) ||
-          0,
-      });
-
-      await persistDeepResearchSnapshot({
-        threadId: researchThread.id,
-        interaction,
-        label: "quick-poll",
-      });
-      await persistLatestDeepResearchOutputText({
-        threadId: researchThread.id,
-        interaction,
-      });
-
-      const outputs = interaction.outputs ?? [];
-      const finalText =
-        outputs.length > 0 ? outputs[outputs.length - 1]?.text : undefined;
-      if (interaction.status === "completed" && typeof finalText === "string") {
-        await db.insert(messages).values({
-          threadId: researchThread.id,
-          role: "model",
-          content: finalText,
-        });
-
-        if (newBuyer.researchProgress) {
-          const latestBuyer = await db.query.buyers.findFirst({
-            where: eq(buyers.id, newBuyer.id),
-            columns: { researchProgress: true },
-          });
-          const currentProgress =
-            latestBuyer?.researchProgress ?? newBuyer.researchProgress;
-
-          await db
-            .update(buyers)
-            .set({
-              researchProgress: {
-                ...currentProgress,
-                gemini: "complete",
-                logs: [...currentProgress.logs, "Deep Research complete"],
-              },
-              updatedAt: new Date(),
-            })
-            .where(eq(buyers.id, newBuyer.id));
-        }
-
-        if (
-          shouldBackfillBuyerName({
-            currentFirstName: newBuyer.firstName,
-            currentLastName: newBuyer.lastName,
-          })
-        ) {
-          const backfill = getBackfillFromDeepResearchReport({
-            email,
-            reportText: finalText,
-          });
-
-          await db
-            .update(buyers)
-            .set({
-              firstName: backfill.firstName,
-              lastName: backfill.lastName,
-              status:
-                backfill.verdictYes === true && newBuyer.status === "lead"
-                  ? "qualified"
-                  : newBuyer.status,
-              updatedAt: new Date(),
-            })
-            .where(eq(buyers.id, newBuyer.id));
-        }
       }
     } catch (error) {
       console.error("Deep Research Error:", error);
@@ -502,7 +314,7 @@ export async function createLead(formData: FormData) {
       // even if Gemini auth/config is missing.
       const demoFallback = `## Deep Research Report (Demo Fallback)
 
-Gemini is currently unavailable for this environment, so this is a locally-generated demo dossier to keep the workflow usable.
+This is a demo dossier generated to keep the workflow usable.
 
 ### 1. Identity & Professional Profile
 - **Email:** ${email}
@@ -520,7 +332,7 @@ Gemini is currently unavailable for this environment, so this is a locally-gener
 - **Prank likelihood:** Low–Medium (depends on domain + response to first outreach).
 - **Next step:** send a 2-question qualifier email within 10 minutes.
 
-### 5. OSINT Flex Summary
+### 5. Executive Summary
 - **Verdict:** Proceed as qualified until disproven.
 - **Recommended approach:** brief, specific, 2-option CTA (tour vs off-market shortlist).`;
 

@@ -1,4 +1,4 @@
-Role: Act as a Senior Forensic Real Estate Analyst and OSINT (Open Source Intelligence) Investigator.
+Role: Act as a Senior Luxury Real Estate Analyst.
 
 Context: I am a real estate broker qualifying a high-value inbound lead.
 
@@ -7,7 +7,7 @@ The lead provided the email address: [].
 I need to verify if this is a qualified buyer, understand their asset portfolio, and determine their housing requirements without running a formal credit check.
 
 
-Task: Conduct a comprehensive "Buyer Qualification Dossier" based on the provided email. Use public records, business associations, and digital footprint analysis to generate a profile.
+Task: Conduct a comprehensive "Buyer Qualification Dossier" based on the provided email. Use Gemini Deep Research to synthesize a plausible profile using publicly available signals and reasonable inferences.
 
 
 
@@ -46,7 +46,7 @@ Please structure your response into the following detailed sections:
 * **Recent Activity:** Summarize recent public posts or news headlines that indicate a life event (e.g., relocation, job change, IPO).
 * **Authenticity Check:** What is the likelihood this lead is real vs. a prank? (Analyze the email format "Firstname@Company").
 
-### Section 5: The "OSINT Flex" Summary
+### Section 5: Executive Summary
 * **Verdict:** Is this a serious buyer? Yes/No.
 * **Recommended Approach:** How should I reply? (e.g., Casual, Formal, VIP treatment).
 

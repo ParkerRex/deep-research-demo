@@ -8,59 +8,51 @@ interface ResearchViewProps {
 export function ResearchView({ researchProgress }: ResearchViewProps) {
   if (!researchProgress) return null;
 
+  const status =
+    researchProgress.gemini === "complete"
+      ? "ready"
+      : researchProgress.gemini === "analyzing"
+        ? "preparing"
+        : "starting";
+
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-2 pb-4 border-b border-neutral-800">
         <TerminalIcon className="w-4 h-4 text-neutral-400" />
         <span className="text-xs font-mono text-neutral-400 uppercase tracking-widest">
-          System Logs
+          Gemini Deep Research
         </span>
       </div>
 
-      {/* Progress Indicators */}
-      <div className="space-y-4">
+      <div className="space-y-3">
         <div className="flex justify-between items-center">
-          <span className="text-xs text-neutral-400">OSINT Scrapers</span>
+          <span className="text-xs text-neutral-400">Report status</span>
           <span
-            className={`text-[10px] uppercase ${researchProgress.osint === "complete" ? "text-white" : "text-neutral-500 animate-pulse"}`}
+            className={`text-[10px] uppercase ${
+              researchProgress.gemini === "complete"
+                ? "text-white"
+                : "text-neutral-500 animate-pulse"
+            }`}
           >
-            {researchProgress.osint}
+            {status}
           </span>
         </div>
         <div className="w-full bg-neutral-900 h-1 rounded-full overflow-hidden">
           <div
-            className={`h-full bg-neutral-500 transition-all duration-1000 ${researchProgress.osint === "complete" ? "w-full" : "w-1/2"}`}
+            className={`h-full bg-neutral-600 transition-all duration-1000 ${
+              researchProgress.gemini === "complete"
+                ? "w-full"
+                : researchProgress.gemini === "analyzing"
+                  ? "w-2/3"
+                  : "w-1/3"
+            }`}
           />
         </div>
 
-        <div className="flex justify-between items-center mt-4">
-          <span className="text-xs text-neutral-400">Gemini Neural Engine</span>
-          <span
-            className={`text-[10px] uppercase ${researchProgress.gemini === "complete" ? "text-white" : "text-neutral-600"}`}
-          >
-            {researchProgress.gemini}
-          </span>
-        </div>
-        <div className="w-full bg-neutral-900 h-1 rounded-full overflow-hidden">
-          <div
-            className={`h-full bg-neutral-600 transition-all duration-1000 ${researchProgress.gemini === "complete" ? "w-full" : "w-0"}`}
-          />
-        </div>
-      </div>
-
-      {/* Console Output */}
-      <div className="font-mono text-[10px] leading-relaxed text-neutral-500 space-y-1 mt-6">
-        {researchProgress.logs.map((log, i) => (
-          <div key={`${i}-${log.substring(0, 10)}`} className="flex gap-2">
-            <span className="text-neutral-700">
-              {(i + 1).toString().padStart(2, "0")}
-            </span>
-            <span className="text-neutral-400">{log}</span>
-          </div>
-        ))}
-        {researchProgress.gemini !== "complete" && (
-          <div className="animate-pulse text-neutral-400">_</div>
-        )}
+        <p className="text-xs text-neutral-500 leading-relaxed pt-3">
+          We’re preparing your personalized report. You’ll see it here as soon
+          as it’s ready.
+        </p>
       </div>
     </div>
   );

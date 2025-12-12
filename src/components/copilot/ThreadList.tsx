@@ -45,7 +45,10 @@ export function ThreadList({
               <span className="text-xs font-medium">{t.title}</span>
             </div>
             <p className="text-[10px] text-neutral-600 truncate">
-              {t.messages[t.messages.length - 1]?.text || "No messages"}
+              {t.messages
+                .slice()
+                .reverse()
+                .find((m) => m.role !== "system")?.text || "No messages"}
             </p>
           </button>
         ))}
