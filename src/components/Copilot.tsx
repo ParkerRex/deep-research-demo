@@ -148,7 +148,7 @@ export default function Copilot({
 
       <div className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar">
         {activeThread?.type === "research" ? (
-          <ResearchView researchProgress={currentLead.researchProgress} />
+          <ResearchView lead={currentLead} />
         ) : (
           <ChatView
             messages={activeThread?.messages || []}
