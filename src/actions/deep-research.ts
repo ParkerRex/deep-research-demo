@@ -18,6 +18,35 @@ type InteractionResponse = {
   outputs?: InteractionOutput[];
 };
 
+async function appendResearchLogLine(args: {
+  leadId: string;
+  line: string;
+  maxLines?: number;
+}) {
+  const maxLines = args.maxLines ?? 80;
+
+  const latest = await db.query.buyers.findFirst({
+    where: eq(buyers.id, args.leadId),
+    columns: { researchProgress: true },
+  });
+
+  const current = latest?.researchProgress;
+  if (!current) return;
+
+  const logs = [...(current.logs ?? [])];
+  if (logs[logs.length - 1] !== args.line) logs.push(args.line);
+
+  const trimmed = logs.length > maxLines ? logs.slice(-maxLines) : logs;
+
+  await db
+    .update(buyers)
+    .set({
+      researchProgress: { ...current, logs: trimmed },
+      updatedAt: new Date(),
+    })
+    .where(eq(buyers.id, args.leadId));
+}
+
 async function persistDeepResearchSnapshot(args: {
   threadId: string;
   interaction: InteractionResponse;
@@ -132,21 +161,10 @@ export async function refreshDeepResearch(leadId: string) {
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
 
-    if (buyer.researchProgress) {
-      await db
-        .update(buyers)
-        .set({
-          researchProgress: {
-            ...buyer.researchProgress,
-            logs: [
-              ...buyer.researchProgress.logs,
-              `Deep Research refresh failed: ${message}`,
-            ],
-          },
-          updatedAt: new Date(),
-        })
-        .where(eq(buyers.id, leadId));
-    }
+    await appendResearchLogLine({
+      leadId,
+      line: `Deep Research refresh failed: ${message}`,
+    });
 
     revalidatePath("/dashboard");
     return { ok: false, status: "error" as const, message };
@@ -161,6 +179,13 @@ export async function refreshDeepResearch(leadId: string) {
       (interaction.outputs?.[interaction.outputs.length - 1]?.text?.length ??
         0) ||
       0,
+  });
+
+  await appendResearchLogLine({
+    leadId,
+    line: `Deep Research refresh: ${interaction.status ?? "unknown"} (${
+      interaction.outputs?.length ?? 0
+    } outputs)`,
   });
 
   await persistDeepResearchSnapshot({
@@ -194,14 +219,22 @@ export async function refreshDeepResearch(leadId: string) {
       });
     }
 
-    if (buyer.researchProgress) {
+    const latest = await db.query.buyers.findFirst({
+      where: eq(buyers.id, leadId),
+      columns: { researchProgress: true },
+    });
+    const current = latest?.researchProgress;
+
+    if (current) {
       await db
         .update(buyers)
         .set({
           researchProgress: {
-            ...buyer.researchProgress,
+            ...current,
             gemini: "complete",
-            logs: [...buyer.researchProgress.logs, "Deep Research complete"],
+            logs: [...(current.logs ?? []), "Deep Research complete"].slice(
+              -80,
+            ),
           },
           updatedAt: new Date(),
         })

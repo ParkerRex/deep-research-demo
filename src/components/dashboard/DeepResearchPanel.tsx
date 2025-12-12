@@ -1,16 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Markdown } from "@/components/Markdown";
+import { getDeepResearchStatus } from "@/lib/deepResearchStatus";
 import type { Buyer, Thread } from "@/types";
 import { TerminalIcon } from "../Icons";
 
 function getDeepResearchThread(threads: Thread[]) {
   return threads.find((t) => t.title === "Deep Research Dossier") ?? null;
-}
-
-function extractSnapshotStatus(content: string) {
-  const match = content.match(/^status:\s*(.+)$/m);
-  return match?.[1]?.trim() ?? null;
 }
 
 export function DeepResearchPanel({ lead }: { lead: Buyer }) {
@@ -19,41 +16,32 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
     [lead.threads],
   );
 
-  const { snapshotMessages, lastSnapshot, lastSnapshotStatus, reportMessage } =
-    useMemo(() => {
-      const messages = thread?.messages ?? [];
-
-      const snapshotMessages = messages
-        .filter((m) => m.role === "system")
-        .filter((m) => m.text.startsWith("Deep Research snapshot"));
-
-      const lastSnapshot =
-        snapshotMessages.length > 0
-          ? snapshotMessages[snapshotMessages.length - 1]
-          : null;
-
-      const lastSnapshotStatus = lastSnapshot
-        ? extractSnapshotStatus(lastSnapshot.text)
-        : null;
-
-      const modelMessages = messages.filter((m) => m.role === "model");
-      const reportMessage =
-        modelMessages.length > 0
-          ? modelMessages[modelMessages.length - 1]
-          : null;
-
-      return {
-        snapshotMessages,
-        lastSnapshot,
-        lastSnapshotStatus,
-        reportMessage,
-      };
-    }, [thread]);
+  const status = useMemo(() => getDeepResearchStatus(lead), [lead]);
 
   const [showRawSnapshots, setShowRawSnapshots] = useState(false);
 
-  const running = lead.researchProgress?.gemini !== "complete";
-  const hasReport = Boolean(reportMessage?.text?.trim());
+  const running = status.stage !== "complete" && status.stage !== "not_started";
+  const hasReport = status.hasReport;
+
+  const stageRank =
+    status.stage === "not_started"
+      ? 0
+      : status.stage === "queued"
+        ? 1
+        : status.stage === "running"
+          ? 2
+          : status.stage === "finalizing"
+            ? 3
+            : status.stage === "complete"
+              ? 4
+              : 2;
+
+  const steps = [
+    { key: "queued", label: "Queued" },
+    { key: "running", label: "Researching" },
+    { key: "finalizing", label: "Generating dossier" },
+    { key: "complete", label: "Ready" },
+  ] as const;
 
   return (
     <section className="border border-neutral-800 p-6 rounded-sm bg-black/20">
@@ -76,13 +64,58 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
             {running ? "running" : "complete"}
           </span>
           <span className="text-[10px] text-neutral-600 font-mono">
-            {snapshotMessages.length} snapshots
+            {status.snapshotCount} snapshots
           </span>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-1 space-y-3">
+          <div className="border border-neutral-900 bg-neutral-950/40 p-4">
+            <div className="text-xs text-neutral-400 font-mono mb-3">
+              What’s happening
+            </div>
+            <div className="space-y-2">
+              {steps.map((step, idx) => {
+                const stepRank = idx + 1;
+                const active = stageRank === stepRank;
+                const done = stageRank > stepRank;
+                return (
+                  <div key={step.key} className="flex items-center gap-2">
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        done
+                          ? "bg-neutral-200"
+                          : active
+                            ? "bg-neutral-500 animate-pulse"
+                            : "bg-neutral-800"
+                      }`}
+                    />
+                    <span
+                      className={`text-xs ${
+                        done
+                          ? "text-neutral-200"
+                          : active
+                            ? "text-white"
+                            : "text-neutral-500"
+                      }`}
+                    >
+                      {step.label}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="mt-4 text-xs text-neutral-500 leading-relaxed">
+              {status.stage === "error"
+                ? "Deep Research hit an error. Check the latest snapshot and logs."
+                : status.stage === "complete"
+                  ? "Dossier is ready below."
+                  : "Gemini is running background research. We’ll display the dossier immediately once it returns the final output."}
+            </div>
+          </div>
+
           <div className="flex justify-between py-2 border-b border-neutral-800/50">
             <span className="text-sm text-neutral-500">Gemini status</span>
             <span className="text-sm text-neutral-200 text-right">
@@ -93,11 +126,14 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
           <div className="flex justify-between py-2 border-b border-neutral-800/50">
             <span className="text-sm text-neutral-500">Last snapshot</span>
             <span className="text-sm text-neutral-200 text-right">
-              {lastSnapshot
-                ? new Date(lastSnapshot.timestamp).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })
+              {status.lastSnapshot
+                ? new Date(status.lastSnapshot.timestamp).toLocaleTimeString(
+                    [],
+                    {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    },
+                  )
                 : "—"}
             </span>
           </div>
@@ -105,7 +141,7 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
           <div className="flex justify-between py-2 border-b border-neutral-800/50">
             <span className="text-sm text-neutral-500">Snapshot status</span>
             <span className="text-sm text-neutral-200 text-right">
-              {lastSnapshotStatus ?? "—"}
+              {status.lastSnapshotStatus ?? "—"}
             </span>
           </div>
 
@@ -113,15 +149,15 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
             type="button"
             onClick={() => setShowRawSnapshots((v) => !v)}
             className="text-xs text-neutral-400 hover:text-white transition-colors font-mono"
-            disabled={snapshotMessages.length === 0}
+            disabled={status.snapshotCount === 0}
           >
             {showRawSnapshots ? "Hide raw snapshots" : "Show raw snapshots"}
           </button>
 
-          {showRawSnapshots && snapshotMessages.length > 0 && (
+          {showRawSnapshots && status.snapshotMessages.length > 0 && (
             <div className="mt-3 max-h-64 overflow-y-auto custom-scrollbar border border-neutral-900 bg-neutral-950/40 p-3">
               <div className="space-y-2">
-                {snapshotMessages.slice(-10).map((m) => (
+                {status.snapshotMessages.slice(-10).map((m) => (
                   <div key={m.id} className="text-[10px] text-neutral-400">
                     <div className="flex justify-between font-mono text-neutral-600 mb-1">
                       <span>snapshot</span>
@@ -148,11 +184,11 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
             <div className="border border-neutral-900 bg-neutral-950/40 p-4 max-h-[520px] overflow-y-auto custom-scrollbar">
               <div className="text-xs text-neutral-400 mb-3 font-mono">
                 Deep Research Dossier
-                {reportMessage?.timestamp ? (
+                {status.reportUpdatedAt ? (
                   <span className="text-neutral-600">
                     {" "}
                     •{" "}
-                    {new Date(reportMessage.timestamp).toLocaleString([], {
+                    {new Date(status.reportUpdatedAt).toLocaleString([], {
                       month: "short",
                       day: "2-digit",
                       hour: "2-digit",
@@ -161,9 +197,7 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
                   </span>
                 ) : null}
               </div>
-              <div className="whitespace-pre-wrap wrap-break-word text-xs leading-relaxed text-neutral-200">
-                {reportMessage?.text}
-              </div>
+              <Markdown>{status.reportMessage?.text ?? ""}</Markdown>
             </div>
           ) : (
             <div className="border border-neutral-900 bg-neutral-950/40 p-4">

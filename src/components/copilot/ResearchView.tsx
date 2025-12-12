@@ -1,19 +1,23 @@
+import { getDeepResearchStatus } from "@/lib/deepResearchStatus";
 import type { Buyer } from "@/types";
 import { TerminalIcon } from "../Icons";
 
 interface ResearchViewProps {
-  researchProgress: Buyer["researchProgress"];
+  lead: Buyer;
 }
 
-export function ResearchView({ researchProgress }: ResearchViewProps) {
-  if (!researchProgress) return null;
-
-  const status =
-    researchProgress.gemini === "complete"
-      ? "ready"
-      : researchProgress.gemini === "analyzing"
-        ? "preparing"
-        : "starting";
+export function ResearchView({ lead }: ResearchViewProps) {
+  const status = getDeepResearchStatus(lead);
+  const progress =
+    status.stage === "complete"
+      ? 100
+      : status.stage === "finalizing"
+        ? 85
+        : status.stage === "running"
+          ? 66
+          : status.stage === "queued"
+            ? 33
+            : 0;
 
   return (
     <div className="space-y-6">
@@ -29,29 +33,29 @@ export function ResearchView({ researchProgress }: ResearchViewProps) {
           <span className="text-xs text-neutral-400">Report status</span>
           <span
             className={`text-[10px] uppercase ${
-              researchProgress.gemini === "complete"
+              status.stage === "complete"
                 ? "text-white"
-                : "text-neutral-500 animate-pulse"
+                : status.stage === "error"
+                  ? "text-red-300"
+                  : "text-neutral-500 animate-pulse"
             }`}
           >
-            {status}
+            {status.label}
           </span>
         </div>
         <div className="w-full bg-neutral-900 h-1 rounded-full overflow-hidden">
           <div
-            className={`h-full bg-neutral-600 transition-all duration-1000 ${
-              researchProgress.gemini === "complete"
-                ? "w-full"
-                : researchProgress.gemini === "analyzing"
-                  ? "w-2/3"
-                  : "w-1/3"
-            }`}
+            className="h-full bg-neutral-600 transition-all duration-1000"
+            style={{ width: `${progress}%` }}
           />
         </div>
 
         <p className="text-xs text-neutral-500 leading-relaxed pt-3">
-          We’re preparing your personalized report. You’ll see it here as soon
-          as it’s ready.
+          {status.stage === "complete"
+            ? "Your report is ready."
+            : status.stage === "error"
+              ? "Deep Research hit an error. Open the dossier panel for details."
+              : "We’re preparing your personalized report. You’ll see it here as soon as it’s ready."}
         </p>
       </div>
     </div>
