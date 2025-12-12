@@ -1,10 +1,12 @@
 import AgentDashboard from "@/components/AgentDashboard";
 import { db } from "@/db";
+import { ensureDbSchema } from "@/db/ensure";
 import type { Buyer, ClientIntent, LeadStatus, TimelineEvent } from "@/types";
 
 export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
+  await ensureDbSchema();
   const buyersData = await db.query.buyers.findMany({
     orderBy: (buyers, { desc }) => [desc(buyers.createdAt)],
     with: {
@@ -75,7 +77,7 @@ export default async function DashboardPage() {
     threads: b.threads.map((t) => ({
       id: t.id,
       title: t.title,
-      type: t.type as "research" | "chat" | "cma",
+      type: t.type as "research" | "chat" | "cma" | "enrichment",
       messages: t.messages.map((m) => ({
         id: m.id,
         role: m.role as "user" | "model" | "system",
@@ -92,6 +94,13 @@ export default async function DashboardPage() {
         "pending",
       logs: b.researchProgress?.logs ?? [],
     },
+    enrichmentStatus:
+      (b.enrichmentStatus as Buyer["enrichmentStatus"]) ?? "idle",
+    enrichmentDraft:
+      (b.enrichmentDraft as Buyer["enrichmentDraft"]) ?? undefined,
+    enrichmentAppliedAt: b.enrichmentAppliedAt
+      ? b.enrichmentAppliedAt.toISOString()
+      : null,
     createdAt: b.createdAt.toISOString(),
   }));
 

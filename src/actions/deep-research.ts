@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
+import { ensureDbSchema } from "@/db/ensure";
 import { buyers, messages, threads } from "@/db/schema";
 import {
   getBackfillFromDeepResearchReport,
@@ -128,6 +129,7 @@ function extractInteractionId(text: string) {
 }
 
 export async function refreshDeepResearch(leadId: string) {
+  await ensureDbSchema();
   const buyer = await db.query.buyers.findFirst({
     where: eq(buyers.id, leadId),
   });
@@ -240,6 +242,48 @@ export async function refreshDeepResearch(leadId: string) {
         })
         .where(eq(buyers.id, leadId));
     }
+
+    // Ensure there's an enrichment thread ready for the post-dossier step.
+    const existingEnrichmentThread = await db.query.threads.findFirst({
+      where: and(
+        eq(threads.buyerId, leadId),
+        eq(threads.title, "Profile Enrichment"),
+      ),
+    });
+    const enrichmentThread = existingEnrichmentThread
+      ? existingEnrichmentThread
+      : await (async () => {
+          const [created] = await (async () => {
+            try {
+              return await db
+                .insert(threads)
+                .values({
+                  buyerId: leadId,
+                  title: "Profile Enrichment",
+                  type: "enrichment",
+                })
+                .returning();
+            } catch {
+              // Back-compat: some DBs may not have the enum value yet.
+              return await db
+                .insert(threads)
+                .values({
+                  buyerId: leadId,
+                  title: "Profile Enrichment",
+                  type: "chat",
+                })
+                .returning();
+            }
+          })();
+          return created;
+        })();
+
+    await db.insert(messages).values({
+      threadId: enrichmentThread.id,
+      role: "system",
+      content:
+        "Dossier complete. Ready to enrich the lead record with structured updates.",
+    });
 
     if (
       shouldBackfillBuyerName({

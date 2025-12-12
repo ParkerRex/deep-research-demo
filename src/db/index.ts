@@ -17,5 +17,5 @@ if (!connectionString) {
   );
 }
 
-const sql = neon(connectionString);
+export const sql = neon(connectionString);
 export const db = drizzle({ client: sql, schema });

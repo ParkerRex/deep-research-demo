@@ -50,6 +50,28 @@ export const buyers = pgTable("buyers", {
     recentLocation?: string;
   }>(),
 
+  enrichmentStatus: varchar("enrichment_status").notNull().default("idle"),
+  enrichmentDraft: jsonb("enrichment_draft").$type<{
+    draftId: string;
+    createdAt: string;
+    status: "running" | "needs_confirmation" | "applied" | "error";
+    proposedChanges: Array<{
+      path: string;
+      oldValue: string;
+      newValue: string;
+      confidence: number;
+      evidenceCites: number[];
+    }>;
+    extractedFields: Record<string, unknown>;
+    citationMap?: Record<
+      string,
+      { title?: string; url?: string; snippet?: string }
+    >;
+    model?: string;
+    error?: string;
+  }>(),
+  enrichmentAppliedAt: timestamp("enrichment_applied_at"),
+
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

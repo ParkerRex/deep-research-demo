@@ -25,6 +25,7 @@ export const threadTypeEnum = pgEnum("thread_type", [
   "research",
   "chat",
   "cma",
+  "enrichment",
 ]);
 
 export const messageRoleEnum = pgEnum("message_role", [

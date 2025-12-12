@@ -25,7 +25,7 @@ export interface FamilyMember {
 export interface Thread {
   id: string;
   title: string;
-  type: "research" | "chat" | "cma";
+  type: "research" | "chat" | "cma" | "enrichment";
   messages: ChatMessage[];
 }
 
@@ -68,6 +68,32 @@ export interface Buyer {
     gemini: "pending" | "analyzing" | "complete";
     logs: string[];
   };
+  enrichmentStatus?:
+    | "idle"
+    | "running"
+    | "needs_confirmation"
+    | "applied"
+    | "error";
+  enrichmentDraft?: {
+    draftId: string;
+    createdAt: string;
+    status: "running" | "needs_confirmation" | "applied" | "error";
+    proposedChanges: Array<{
+      path: string;
+      oldValue: string;
+      newValue: string;
+      confidence: number;
+      evidenceCites: number[];
+    }>;
+    extractedFields: Record<string, unknown>;
+    citationMap?: Record<
+      string,
+      { title?: string; url?: string; snippet?: string }
+    >;
+    model?: string;
+    error?: string;
+  };
+  enrichmentAppliedAt?: string | null;
   createdAt: string;
 }
 

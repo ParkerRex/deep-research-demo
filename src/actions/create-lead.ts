@@ -3,6 +3,7 @@
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
+import { ensureDbSchema } from "@/db/ensure";
 import { buyers, messages, threads, timelineEvents } from "@/db/schema";
 import {
   getBackfillFromDeepResearchReport,
@@ -118,6 +119,7 @@ async function createDeepResearchInteraction(input: string) {
 }
 
 export async function checkLeadEmail(rawEmail: string) {
+  await ensureDbSchema();
   const email = rawEmail.trim().toLowerCase();
   if (!email) return { exists: false };
 
@@ -129,6 +131,7 @@ export async function checkLeadEmail(rawEmail: string) {
 }
 
 export async function createLead(formData: FormData) {
+  await ensureDbSchema();
   const emailValue = formData.get("email");
   const listingIdValue = formData.get("listingId");
   const listingAddressValue = formData.get("listingAddress");
@@ -231,6 +234,45 @@ export async function createLead(formData: FormData) {
           type: "research",
         })
         .returning();
+
+  // 2a. Create (or reuse) the Enrichment thread up-front so the UI can show the next step.
+  const existingEnrichmentThread = await db.query.threads.findFirst({
+    where: and(
+      eq(threads.buyerId, newBuyer.id),
+      eq(threads.title, "Profile Enrichment"),
+    ),
+  });
+
+  if (!existingEnrichmentThread) {
+    const [enrichmentThread] = await (async () => {
+      try {
+        return await db
+          .insert(threads)
+          .values({
+            buyerId: newBuyer.id,
+            title: "Profile Enrichment",
+            type: "enrichment",
+          })
+          .returning();
+      } catch {
+        // Back-compat: some DBs may not have the enum value yet.
+        return await db
+          .insert(threads)
+          .values({
+            buyerId: newBuyer.id,
+            title: "Profile Enrichment",
+            type: "chat",
+          })
+          .returning();
+      }
+    })();
+
+    await db.insert(messages).values({
+      threadId: enrichmentThread.id,
+      role: "system",
+      content: "Waiting for the dossier to complete before enrichment…",
+    });
+  }
 
   // 2b. Add Timeline Inquiry Event
   if (listingId) {
@@ -347,6 +389,45 @@ This is a demo dossier generated to keep the workflow usable.
         role: "model",
         content: demoFallback,
       });
+
+      // Ensure enrichment thread exists even when Deep Research falls back.
+      const existingEnrichmentThread = await db.query.threads.findFirst({
+        where: and(
+          eq(threads.buyerId, newBuyer.id),
+          eq(threads.title, "Profile Enrichment"),
+        ),
+      });
+      if (!existingEnrichmentThread) {
+        const [enrichmentThread] = await (async () => {
+          try {
+            return await db
+              .insert(threads)
+              .values({
+                buyerId: newBuyer.id,
+                title: "Profile Enrichment",
+                type: "enrichment",
+              })
+              .returning();
+          } catch {
+            // Back-compat: some DBs may not have the enum value yet.
+            return await db
+              .insert(threads)
+              .values({
+                buyerId: newBuyer.id,
+                title: "Profile Enrichment",
+                type: "chat",
+              })
+              .returning();
+          }
+        })();
+
+        await db.insert(messages).values({
+          threadId: enrichmentThread.id,
+          role: "system",
+          content:
+            "Dossier complete. Ready to enrich the lead record with structured updates.",
+        });
+      }
 
       if (newBuyer.researchProgress) {
         const latestBuyer = await db.query.buyers.findFirst({

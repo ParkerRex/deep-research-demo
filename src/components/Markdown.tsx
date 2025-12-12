@@ -38,8 +38,14 @@ export function Markdown({ children }: { children: string }) {
             <a
               href={href}
               className="text-white underline underline-offset-2 hover:text-neutral-200"
-              target="_blank"
-              rel="noreferrer"
+              target={href?.startsWith("#") ? undefined : "_blank"}
+              rel={href?.startsWith("#") ? undefined : "noreferrer"}
+              onClick={(e) => {
+                if (!href?.startsWith("#")) return;
+                e.preventDefault();
+                const el = document.getElementById(href.slice(1));
+                el?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
             >
               {children}
             </a>
