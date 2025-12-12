@@ -1,15 +1,8 @@
 import AgentDashboard from "@/components/AgentDashboard";
 import { db } from "@/db";
-import type {
-  Buyer,
-  ChatMessage,
-  ClientIntent,
-  FamilyMember,
-  LeadStatus,
-  SocialPost,
-  Thread,
-  TimelineEvent,
-} from "@/types";
+import type { Buyer, ClientIntent, LeadStatus, TimelineEvent } from "@/types";
+
+export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
   const buyersData = await db.query.buyers.findMany({

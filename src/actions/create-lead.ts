@@ -130,8 +130,7 @@ export async function createLead(formData: FormData) {
     await db.insert(messages).values({
       threadId: researchThread.id,
       role: "system",
-      content:
-        "Error running Deep Research workflow: " + (error as Error).message,
+      content: `Error running Deep Research workflow: ${(error as Error).message}`,
     });
   }
 

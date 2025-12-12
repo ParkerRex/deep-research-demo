@@ -1,10 +1,14 @@
-import { drizzle } from "drizzle-orm/postgres-js";
-import postgres from "postgres";
+import { neon } from "@neondatabase/serverless";
+import { drizzle } from "drizzle-orm/neon-http";
 import * as schema from "./schema";
 
-const connectionString =
-  process.env.DATABASE_URL ||
-  "postgresql://postgres:password@localhost:5432/deep_research_demo";
+const connectionString = process.env.DATABASE_URL;
 
-const client = postgres(connectionString);
-export const db = drizzle(client, { schema });
+if (!connectionString) {
+  throw new Error(
+    "DATABASE_URL is required (Neon Postgres connection string).",
+  );
+}
+
+const sql = neon(connectionString);
+export const db = drizzle({ client: sql, schema });

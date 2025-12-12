@@ -1,14 +1,6 @@
 import { desc, eq } from "drizzle-orm";
 import { db } from "./index";
-import {
-  buyerProperties,
-  buyers,
-  familyMembers,
-  messages,
-  socialPosts,
-  threads,
-  timelineEvents,
-} from "./schema";
+import { buyers, messages, threads, timelineEvents } from "./schema";
 
 // --- Buyers CRUD ---
 

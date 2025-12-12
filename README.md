@@ -49,14 +49,18 @@ Potential buyers go to a website, they see a listing that they're interested in 
 bun install
 ```
 
-2. **Start Local Database**
-Make sure you have Postgres.app running or valid credentials in `.env.local`:
+2. **Configure Neon**
+Create a Neon Postgres database and set your environment variables in `.env.local`:
 ```bash
-DATABASE_URL=postgresql://localhost:5432/deep_research_demo
+# Used by the app at runtime (Neon connection string)
+DATABASE_URL=postgresql://<user>:<password>@<host>/<db>?sslmode=require
+
+# Preferred for drizzle-kit (direct/unpooled connection string for schema push/migrations)
+DATABASE_URL_UNPOOLED=postgresql://<user>:<password>@<host>/<db>?sslmode=require
 ```
 
 3. **Push Schema**
-Apply the schema to your local database:
+Apply the schema to your Neon database:
 ```bash
 bunx drizzle-kit push
 ```
