@@ -19,6 +19,10 @@ function asRecord(value: unknown): UnknownRecord | null {
   return value as UnknownRecord;
 }
 
+function isNonNull<T>(value: T): value is NonNullable<T> {
+  return value !== null && value !== undefined;
+}
+
 function asArray(value: unknown): unknown[] | null {
   return Array.isArray(value) ? value : null;
 }
@@ -272,7 +276,7 @@ Input dossier (markdown):\n\n${dossierText}`;
             ? Object.fromEntries(
                 citationsRaw
                   .map((c) => asRecord(c))
-                  .filter(Boolean)
+                  .filter(isNonNull)
                   .filter((c) => typeof c.citeNumber === "number")
                   .map((c) => [
                     String(c.citeNumber),
