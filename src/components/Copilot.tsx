@@ -23,7 +23,10 @@ export default function Copilot({
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // Get threads from currentLead (source of truth is parent)
-  const threads = currentLead?.threads || [];
+  const allThreads = currentLead?.threads || [];
+  const threads = allThreads.filter(
+    (t) => t.type !== "enrichment" && t.title !== "Profile Enrichment",
+  );
   const activeThread = threads.find((t) => t.id === activeThreadId);
 
   useEffect(() => {
@@ -53,7 +56,7 @@ export default function Copilot({
   const createNewThread = () => {
     if (!currentLead || !onUpdateThreads) return;
 
-    const chatCount = threads.filter((t) => t.type === "chat").length;
+    const chatCount = allThreads.filter((t) => t.type === "chat").length;
     const newThread: Thread = {
       id: `th-${Date.now()}`,
       title: `Chat ${chatCount + 1}`,
@@ -61,7 +64,7 @@ export default function Copilot({
       messages: [],
     };
 
-    const updatedThreads = [...threads, newThread];
+    const updatedThreads = [...allThreads, newThread];
     onUpdateThreads(currentLead.id, updatedThreads);
     setActiveThreadId(newThread.id);
   };
@@ -88,7 +91,7 @@ export default function Copilot({
     };
 
     // Update threads with user message
-    const updatedThreads = threads.map((t) => {
+    const updatedThreads = allThreads.map((t) => {
       if (t.id === activeThreadId) {
         return { ...t, messages: [...t.messages, userMsg] };
       }
@@ -115,7 +118,7 @@ export default function Copilot({
       };
 
       // Update threads with bot response
-      const threadsWithResponse = threads.map((t) => {
+      const threadsWithResponse = allThreads.map((t) => {
         if (t.id === activeThreadId) {
           return { ...t, messages: [...t.messages, userMsg, botMsg] };
         }

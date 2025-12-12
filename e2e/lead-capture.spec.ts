@@ -61,19 +61,33 @@ test.describe("Lead Capture Flow", () => {
       // 4. Verify Redirect to Dashboard
       await expect(page).toHaveURL(/.*dashboard.*/, { timeout: 15000 });
 
-      // 5. Verify New Lead in Sidebar
-      // The sidebar list should now contain an item for this email or "Researching..."
-      // Note: Our implementation sets "Researching..." as firstName initially
-      // Increase timeout as DB roundtrip + revalidation might lag slightly
-      await expect(
-        page.getByText("Researching...", { exact: false }).first(),
-      ).toBeVisible({ timeout: 10000 });
+      // 5. Verify we landed on the newly created lead (header shows email)
+      await expect(page.getByTitle(uniqueEmail)).toBeVisible({
+        timeout: 10000,
+      });
 
       // 6. Verify Deep Research Thread
-      await expect(page.getByText("Deep Research Dossier")).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Deep Research Dossier" }),
+      ).toBeVisible();
+
+      // 6b. Verify Copilot does NOT show a separate Profile Enrichment tab anymore.
+      await expect(
+        page.getByRole("button", { name: "Profile Enrichment" }),
+      ).toBeHidden();
+
+      // 6c. Dossier panel is present (either waiting, or full-screen CTA once ready)
+      await expect(
+        page
+          .getByText("Open full screen")
+          .or(page.getByText("Waiting for dossier…")),
+      ).toBeVisible();
+
+      // 6d. Enrichment is rendered inside the Deep Research panel.
+      await expect(page.getByText("Enrichment", { exact: true })).toBeVisible();
 
       // 7. Verify Timeline Event
-      await expect(page.getByText("Inquired about listing")).toBeVisible();
+      await expect(page.getByText("Inquired about")).toBeVisible();
     } finally {
       // Keep shared DBs clean (CI often points at a long-lived Neon database).
       await cleanupBuyerByEmail(uniqueEmail);

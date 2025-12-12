@@ -14,6 +14,10 @@ export function ThreadList({
   onSelectThread,
   onCreateThread,
 }: ThreadListProps) {
+  const visibleThreads = threads.filter(
+    (t) => t.type !== "enrichment" && t.title !== "Profile Enrichment",
+  );
+
   return (
     <div className="absolute top-20 left-0 w-full h-[calc(100%-5rem)] bg-neutral-950/95 backdrop-blur-xl z-30 p-4 overflow-y-auto animate-fade-in border-r border-neutral-900">
       <div className="flex justify-between items-center mb-6">
@@ -29,7 +33,7 @@ export function ThreadList({
         </button>
       </div>
       <div className="space-y-2">
-        {threads.map((t) => (
+        {visibleThreads.map((t) => (
           <button
             type="button"
             key={t.id}

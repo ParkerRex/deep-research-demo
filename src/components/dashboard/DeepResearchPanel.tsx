@@ -1,6 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  applyEnrichmentDraft,
+  discardEnrichmentDraft,
+} from "@/actions/enrichment";
 import { Markdown } from "@/components/Markdown";
 import { getDeepResearchStatus } from "@/lib/deepResearchStatus";
 import type { Buyer, Thread } from "@/types";
@@ -10,7 +15,43 @@ function getDeepResearchThread(threads: Thread[]) {
   return threads.find((t) => t.title === "Deep Research Dossier") ?? null;
 }
 
+function parseCitationNumbers(text: string) {
+  const nums = new Set<number>();
+  const re = /\[cite:\s*([^\]]+)\]/gi;
+  let match: RegExpExecArray | null = re.exec(text);
+  while (match) {
+    const raw = match[1] ?? "";
+    for (const part of raw.split(",")) {
+      const n = Number(part.trim());
+      if (Number.isFinite(n)) nums.add(n);
+    }
+    match = re.exec(text);
+  }
+  return Array.from(nums).sort((a, b) => a - b);
+}
+
+function linkifyCitations(text: string, idPrefix: string) {
+  return text.replace(/\[cite:\s*([^\]]+)\]/gi, (_m, raw) => {
+    const parts = String(raw)
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const links = parts
+      .map((p) => Number(p))
+      .filter((n) => Number.isFinite(n))
+      .map((n) => `[${n}](#cite-${idPrefix}-${n})`)
+      .join(", ");
+    return links ? `(${links})` : "";
+  });
+}
+
+function formatConfidence(value: number) {
+  if (!Number.isFinite(value)) return "—";
+  return `${Math.round(value * 100)}%`;
+}
+
 export function DeepResearchPanel({ lead }: { lead: Buyer }) {
+  const router = useRouter();
   const thread = useMemo(
     () => getDeepResearchThread(lead.threads),
     [lead.threads],
@@ -19,9 +60,116 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
   const status = useMemo(() => getDeepResearchStatus(lead), [lead]);
 
   const [showRawSnapshots, setShowRawSnapshots] = useState(false);
+  const [openFull, setOpenFull] = useState(false);
 
   const running = status.stage !== "complete" && status.stage !== "not_started";
   const hasReport = status.hasReport;
+
+  const [isApplying, setIsApplying] = useState(false);
+  const [enrichmentStreamingText, setEnrichmentStreamingText] = useState("");
+  const [enrichmentStreamError, setEnrichmentStreamError] = useState<
+    string | null
+  >(null);
+  const [showRawEnrichmentJson, setShowRawEnrichmentJson] = useState(false);
+  const enrichmentEventSourceRef = useRef<EventSource | null>(null);
+
+  const reportText = status.reportMessage?.text ?? "";
+  const citeNumbers = useMemo(
+    () => parseCitationNumbers(reportText),
+    [reportText],
+  );
+  const linkedReportText = useMemo(
+    () => linkifyCitations(reportText, "inline"),
+    [reportText],
+  );
+  const linkedReportTextModal = useMemo(
+    () => linkifyCitations(reportText, "modal"),
+    [reportText],
+  );
+
+  const enrichmentDraft = lead.enrichmentDraft;
+  const enrichmentStatus = lead.enrichmentStatus ?? "idle";
+
+  const canStartEnrichment =
+    hasReport &&
+    enrichmentStatus !== "applied" &&
+    !(enrichmentStatus === "needs_confirmation" && enrichmentDraft);
+
+  const startEnrichmentStream = useCallback(() => {
+    if (!canStartEnrichment) return;
+
+    setEnrichmentStreamError(null);
+    setEnrichmentStreamingText("");
+
+    enrichmentEventSourceRef.current?.close();
+    enrichmentEventSourceRef.current = null;
+
+    const es = new EventSource(`/api/enrichment/stream?leadId=${lead.id}`);
+    enrichmentEventSourceRef.current = es;
+
+    const onDelta = (e: Event) => {
+      try {
+        const data = JSON.parse((e as MessageEvent).data);
+        if (typeof data?.text === "string") {
+          setEnrichmentStreamingText((t) => t + data.text);
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    const onProgress = (e: Event) => {
+      try {
+        const data = JSON.parse((e as MessageEvent).data);
+        const line = typeof data?.line === "string" ? data.line : null;
+        if (line)
+          setEnrichmentStreamingText((t) => (t ? `${t}\n${line}` : line));
+      } catch {
+        // ignore
+      }
+    };
+
+    const onFinal = (_e: Event) => {
+      router.refresh();
+      es.close();
+    };
+
+    const onError = (e: Event) => {
+      try {
+        const data = JSON.parse((e as MessageEvent).data);
+        const message =
+          typeof data?.message === "string"
+            ? data.message
+            : "Enrichment stream disconnected.";
+        setEnrichmentStreamError(message);
+      } catch {
+        setEnrichmentStreamError("Enrichment stream disconnected.");
+      }
+      try {
+        (e.target as EventSource | null)?.close();
+      } catch {
+        // ignore
+      }
+    };
+
+    es.addEventListener("delta", onDelta);
+    es.addEventListener("progress", onProgress);
+    es.addEventListener("final_proposal", onFinal);
+    es.addEventListener("error", onError);
+  }, [canStartEnrichment, lead.id, router]);
+
+  useEffect(() => {
+    if (!canStartEnrichment) return;
+    if (enrichmentStatus !== "idle" && enrichmentStatus !== "error") return;
+    startEnrichmentStream();
+  }, [canStartEnrichment, enrichmentStatus, startEnrichmentStream]);
+
+  useEffect(() => {
+    return () => {
+      enrichmentEventSourceRef.current?.close();
+      enrichmentEventSourceRef.current = null;
+    };
+  }, []);
 
   const stageRank =
     status.stage === "not_started"
@@ -122,6 +270,200 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
             </div>
           </div>
 
+          <div className="border border-neutral-900 bg-neutral-950/40 p-4">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="text-xs text-neutral-400 font-mono mb-1">
+                  Enrichment
+                </div>
+                <div className="text-[11px] text-neutral-600">
+                  Status: {enrichmentStatus}
+                </div>
+              </div>
+              {hasReport && enrichmentStatus !== "applied" ? (
+                <button
+                  type="button"
+                  onClick={startEnrichmentStream}
+                  className="text-[10px] uppercase tracking-widest text-neutral-500 hover:text-white transition-colors"
+                  disabled={enrichmentStatus === "running"}
+                  title={
+                    enrichmentStatus === "running"
+                      ? "Enrichment is already running"
+                      : "Start enrichment"
+                  }
+                >
+                  {enrichmentStatus === "error"
+                    ? "Retry"
+                    : enrichmentStatus === "running"
+                      ? "Running"
+                      : "Start"}
+                </button>
+              ) : null}
+            </div>
+
+            {!hasReport ? (
+              <div className="mt-3 text-xs text-neutral-500 leading-relaxed">
+                Waiting for the dossier to be saved before enrichment can start.
+              </div>
+            ) : enrichmentStatus === "applied" ? (
+              <div className="mt-3 text-xs text-neutral-500 leading-relaxed">
+                Enrichment has been applied to the lead record.
+              </div>
+            ) : null}
+
+            {enrichmentStreamingText.trim() ? (
+              <div className="mt-4 border border-neutral-800 bg-neutral-950/40 p-3 rounded-sm">
+                <div className="flex items-center justify-between gap-3 mb-2">
+                  <div className="text-[10px] uppercase tracking-widest text-neutral-600">
+                    Live
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowRawEnrichmentJson((v) => !v)}
+                    className="text-[10px] uppercase tracking-widest text-neutral-600 hover:text-white transition-colors"
+                  >
+                    {showRawEnrichmentJson ? "Hide raw" : "Show raw"}
+                  </button>
+                </div>
+                <div className="text-xs text-neutral-300 whitespace-pre-wrap">
+                  {showRawEnrichmentJson
+                    ? enrichmentStreamingText
+                    : enrichmentStreamingText
+                        .split("\n")
+                        .filter((l) => !l.trim().startsWith("{"))
+                        .slice(-40)
+                        .join("\n")}
+                </div>
+              </div>
+            ) : null}
+
+            {enrichmentStreamError ? (
+              <div className="mt-4 text-xs text-red-300 border border-red-900/50 bg-red-950/20 p-3 rounded-sm">
+                {enrichmentStreamError}
+              </div>
+            ) : null}
+
+            {enrichmentDraft ? (
+              <div className="mt-4 border border-neutral-800 bg-neutral-950/40 p-4 rounded-sm space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="text-xs font-mono text-neutral-400">
+                    Proposed DB updates
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (isApplying) return;
+                        setIsApplying(true);
+                        setEnrichmentStreamError(null);
+                        try {
+                          await discardEnrichmentDraft(
+                            lead.id,
+                            enrichmentDraft.draftId,
+                          );
+                          router.refresh();
+                        } catch (err) {
+                          setEnrichmentStreamError(
+                            err instanceof Error ? err.message : String(err),
+                          );
+                        } finally {
+                          setIsApplying(false);
+                        }
+                      }}
+                      disabled={isApplying}
+                      className="px-3 py-1.5 text-[11px] border border-neutral-800 text-neutral-300 hover:text-white hover:border-neutral-600 transition-colors rounded-sm disabled:opacity-50"
+                    >
+                      Discard
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (isApplying) return;
+                        setIsApplying(true);
+                        setEnrichmentStreamError(null);
+                        try {
+                          await applyEnrichmentDraft(
+                            lead.id,
+                            enrichmentDraft.draftId,
+                          );
+                          router.refresh();
+                        } catch (err) {
+                          setEnrichmentStreamError(
+                            err instanceof Error ? err.message : String(err),
+                          );
+                        } finally {
+                          setIsApplying(false);
+                        }
+                      }}
+                      disabled={isApplying}
+                      className="px-3 py-1.5 text-[11px] bg-white text-black hover:bg-neutral-200 transition-colors rounded-sm disabled:opacity-50"
+                    >
+                      Apply changes
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  {enrichmentDraft.proposedChanges.length === 0 ? (
+                    <div className="text-xs text-neutral-500">
+                      No changes proposed.
+                    </div>
+                  ) : (
+                    enrichmentDraft.proposedChanges.map((c, idx) => (
+                      <div
+                        key={`${c.path}-${idx}`}
+                        className="border border-neutral-900 p-3 rounded-sm"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="text-[11px] text-neutral-300 font-mono">
+                            {c.path}
+                          </div>
+                          <div className="text-[10px] text-neutral-600 font-mono">
+                            {formatConfidence(c.confidence)}
+                          </div>
+                        </div>
+                        <div className="mt-2 grid grid-cols-1 gap-2">
+                          <div className="text-[11px] text-neutral-500 whitespace-pre-wrap">
+                            <span className="text-neutral-600">old:</span>{" "}
+                            {c.oldValue}
+                          </div>
+                          <div className="text-[11px] text-neutral-200 whitespace-pre-wrap">
+                            <span className="text-neutral-600">new:</span>{" "}
+                            {c.newValue}
+                          </div>
+                        </div>
+                        {c.evidenceCites.length > 0 ? (
+                          <div className="mt-2 text-[11px] text-neutral-500">
+                            Evidence:{" "}
+                            {c.evidenceCites.map((n, i) => (
+                              <span key={n}>
+                                <a
+                                  href={`#cite-inline-${n}`}
+                                  className="underline underline-offset-2 hover:text-white"
+                                >
+                                  cite:{n}
+                                </a>
+                                {i < c.evidenceCites.length - 1 ? ", " : ""}
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            ) : null}
+
+            {!enrichmentDraft &&
+            (enrichmentStatus === "needs_confirmation" ||
+              enrichmentStatus === "running") ? (
+              <div className="mt-4 text-xs text-neutral-500">
+                Waiting for enrichment output…
+              </div>
+            ) : null}
+          </div>
+
           <div className="flex justify-between py-2 border-b border-neutral-800/50">
             <span className="text-sm text-neutral-500">Gemini status</span>
             <span className="text-sm text-neutral-200 text-right">
@@ -187,24 +529,148 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
 
         <div className="lg:col-span-2">
           {hasReport ? (
-            <div className="border border-neutral-900 bg-neutral-950/40 p-4 max-h-[520px] overflow-y-auto custom-scrollbar">
-              <div className="text-xs text-neutral-400 mb-3 font-mono">
-                Deep Research Dossier
-                {status.reportUpdatedAt ? (
-                  <span className="text-neutral-600">
-                    {" "}
-                    •{" "}
-                    {new Date(status.reportUpdatedAt).toLocaleString([], {
-                      month: "short",
-                      day: "2-digit",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </span>
+            <>
+              <div className="border border-neutral-900 bg-neutral-950/40 p-4 max-h-[70vh] overflow-y-auto custom-scrollbar">
+                <div className="flex items-center justify-between gap-4 text-xs text-neutral-400 mb-3 font-mono">
+                  <div>
+                    Deep Research Dossier
+                    {status.reportUpdatedAt ? (
+                      <span className="text-neutral-600">
+                        {" "}
+                        •{" "}
+                        {new Date(status.reportUpdatedAt).toLocaleString([], {
+                          month: "short",
+                          day: "2-digit",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                    ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setOpenFull(true)}
+                    className="text-[10px] uppercase tracking-widest text-neutral-500 hover:text-white transition-colors"
+                  >
+                    Open full screen
+                  </button>
+                </div>
+
+                <Markdown>{linkedReportText}</Markdown>
+
+                {citeNumbers.length > 0 ? (
+                  <div className="mt-6 border-t border-neutral-900 pt-4">
+                    <div className="text-xs text-neutral-400 font-mono mb-3">
+                      Citations
+                    </div>
+                    <div className="space-y-2">
+                      {citeNumbers.map((n) => (
+                        <div
+                          key={n}
+                          id={`cite-inline-${n}`}
+                          className="text-xs text-neutral-400"
+                        >
+                          {(() => {
+                            const citation =
+                              enrichmentDraft?.citationMap?.[String(n)];
+                            const title = citation?.title ?? `Source ${n}`;
+                            const url = citation?.url;
+                            return (
+                              <>
+                                <span className="font-mono text-neutral-500">
+                                  [{n}]
+                                </span>{" "}
+                                {url ? (
+                                  <a
+                                    href={url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="underline underline-offset-2 hover:text-white"
+                                  >
+                                    {title}
+                                  </a>
+                                ) : (
+                                  title
+                                )}
+                              </>
+                            );
+                          })()}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 ) : null}
               </div>
-              <Markdown>{status.reportMessage?.text ?? ""}</Markdown>
-            </div>
+
+              {openFull ? (
+                <div
+                  className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm p-6"
+                  role="dialog"
+                  aria-modal="true"
+                >
+                  <div className="mx-auto max-w-5xl h-full border border-neutral-800 bg-neutral-950 rounded-sm overflow-hidden flex flex-col">
+                    <div className="flex items-center justify-between px-4 py-3 border-b border-neutral-800">
+                      <div className="text-xs font-mono text-neutral-400">
+                        Deep Research Dossier
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setOpenFull(false)}
+                        className="text-[11px] text-neutral-400 hover:text-white transition-colors"
+                      >
+                        Close
+                      </button>
+                    </div>
+                    <div className="flex-1 overflow-y-auto custom-scrollbar p-6">
+                      <Markdown>{linkedReportTextModal}</Markdown>
+                      {citeNumbers.length > 0 ? (
+                        <div className="mt-8 border-t border-neutral-800 pt-6">
+                          <div className="text-xs text-neutral-400 font-mono mb-3">
+                            Citations
+                          </div>
+                          <div className="space-y-2">
+                            {citeNumbers.map((n) => (
+                              <div
+                                key={n}
+                                id={`cite-modal-${n}`}
+                                className="text-xs text-neutral-400"
+                              >
+                                {(() => {
+                                  const citation =
+                                    enrichmentDraft?.citationMap?.[String(n)];
+                                  const title =
+                                    citation?.title ?? `Source ${n}`;
+                                  const url = citation?.url;
+                                  return (
+                                    <>
+                                      <span className="font-mono text-neutral-500">
+                                        [{n}]
+                                      </span>{" "}
+                                      {url ? (
+                                        <a
+                                          href={url}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          className="underline underline-offset-2 hover:text-white"
+                                        >
+                                          {title}
+                                        </a>
+                                      ) : (
+                                        title
+                                      )}
+                                    </>
+                                  );
+                                })()}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+            </>
           ) : (
             <div className="border border-neutral-900 bg-neutral-950/40 p-4">
               <div className="text-xs text-neutral-400 font-mono mb-2">
