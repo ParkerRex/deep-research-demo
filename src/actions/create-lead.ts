@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { buyers, messages, threads, timelineEvents } from "@/db/schema";
+import { getGeminiRequestAuthHeaders } from "@/lib/gcpAuth";
 
 // Initial prompt content from prompts/deep-research.md
 const DEEP_RESEARCH_PROMPT = `
@@ -57,18 +58,33 @@ type InteractionResponse = {
   outputs?: InteractionOutput[];
 };
 
-function getGeminiApiKey() {
-  return (
-    process.env.GOOGLE_API_KEY ||
-    process.env.GEMINI_API_KEY ||
-    process.env.API_KEY ||
-    ""
-  );
+function formatDeepResearchAuthHint(message: string) {
+  // Make the most common Vertex/OAuth setup issues actionable in the UI/logs.
+  if (
+    message.includes("SERVICE_DISABLED") ||
+    message.includes("generativelanguage.googleapis.com")
+  ) {
+    return `${message}\n\nAction: Enable the Generative Language API for your GCP project, then retry.`;
+  }
+  if (
+    message.includes("serviceusage.services.use") ||
+    message.includes("USER_PROJECT_DENIED")
+  ) {
+    return `${message}\n\nAction: Grant the service account roles/serviceusage.serviceUsageConsumer (serviceusage.services.use) on the billing project.`;
+  }
+  if (message.includes("ACCESS_TOKEN_SCOPE_INSUFFICIENT")) {
+    return `${message}\n\nAction: Ensure the OAuth token includes the generative-language scope.`;
+  }
+  return message;
 }
 
 async function createDeepResearchInteraction(input: string) {
-  const apiKey = getGeminiApiKey();
-  if (!apiKey) throw new Error("Missing GEMINI API key env var.");
+  const auth = await getGeminiRequestAuthHeaders();
+  if (auth.kind === "apiKey" && !auth.headers["x-goog-api-key"]) {
+    throw new Error(
+      "Missing Gemini auth. Set GOOGLE_SERVICE_ACCOUNT_JSON(_BASE64) or GEMINI_API_KEY.",
+    );
+  }
 
   const res = await fetch(
     "https://generativelanguage.googleapis.com/v1beta/interactions",
@@ -76,7 +92,7 @@ async function createDeepResearchInteraction(input: string) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
+        ...auth.headers,
       },
       body: JSON.stringify({
         input,
@@ -88,28 +104,40 @@ async function createDeepResearchInteraction(input: string) {
 
   if (!res.ok) {
     const body = await res.text();
-    throw new Error(`Deep Research create failed (${res.status}): ${body}`);
+    throw new Error(
+      formatDeepResearchAuthHint(
+        `Deep Research create failed (${res.status}): ${body}`,
+      ),
+    );
   }
 
   return (await res.json()) as InteractionResponse;
 }
 
 async function getDeepResearchInteraction(id: string) {
-  const apiKey = getGeminiApiKey();
-  if (!apiKey) throw new Error("Missing GEMINI API key env var.");
+  const auth = await getGeminiRequestAuthHeaders();
+  if (auth.kind === "apiKey" && !auth.headers["x-goog-api-key"]) {
+    throw new Error(
+      "Missing Gemini auth. Set GOOGLE_SERVICE_ACCOUNT_JSON(_BASE64) or GEMINI_API_KEY.",
+    );
+  }
 
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/interactions/${encodeURIComponent(id)}`,
     {
       headers: {
-        "x-goog-api-key": apiKey,
+        ...auth.headers,
       },
     },
   );
 
   if (!res.ok) {
     const body = await res.text();
-    throw new Error(`Deep Research get failed (${res.status}): ${body}`);
+    throw new Error(
+      formatDeepResearchAuthHint(
+        `Deep Research get failed (${res.status}): ${body}`,
+      ),
+    );
   }
 
   return (await res.json()) as InteractionResponse;
