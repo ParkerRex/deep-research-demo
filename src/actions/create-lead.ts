@@ -5,6 +5,10 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { buyers, messages, threads, timelineEvents } from "@/db/schema";
+import {
+  getBackfillFromDeepResearchReport,
+  shouldBackfillBuyerName,
+} from "@/lib/deepResearchReport";
 import { getGeminiRequestAuthHeaders } from "@/lib/gcpAuth";
 
 // Initial prompt content from prompts/deep-research.md
@@ -465,6 +469,31 @@ export async function createLead(formData: FormData) {
             })
             .where(eq(buyers.id, newBuyer.id));
         }
+
+        if (
+          shouldBackfillBuyerName({
+            currentFirstName: newBuyer.firstName,
+            currentLastName: newBuyer.lastName,
+          })
+        ) {
+          const backfill = getBackfillFromDeepResearchReport({
+            email,
+            reportText: finalText,
+          });
+
+          await db
+            .update(buyers)
+            .set({
+              firstName: backfill.firstName,
+              lastName: backfill.lastName,
+              status:
+                backfill.verdictYes === true && newBuyer.status === "lead"
+                  ? "qualified"
+                  : newBuyer.status,
+              updatedAt: new Date(),
+            })
+            .where(eq(buyers.id, newBuyer.id));
+        }
       }
     } catch (error) {
       console.error("Deep Research Error:", error);
@@ -521,6 +550,31 @@ Gemini is currently unavailable for this environment, so this is a locally-gener
                 "Demo fallback dossier generated",
               ],
             },
+            updatedAt: new Date(),
+          })
+          .where(eq(buyers.id, newBuyer.id));
+      }
+
+      if (
+        shouldBackfillBuyerName({
+          currentFirstName: newBuyer.firstName,
+          currentLastName: newBuyer.lastName,
+        })
+      ) {
+        const backfill = getBackfillFromDeepResearchReport({
+          email,
+          reportText: demoFallback,
+        });
+
+        await db
+          .update(buyers)
+          .set({
+            firstName: backfill.firstName,
+            lastName: backfill.lastName,
+            status:
+              backfill.verdictYes === true && newBuyer.status === "lead"
+                ? "qualified"
+                : newBuyer.status,
             updatedAt: new Date(),
           })
           .where(eq(buyers.id, newBuyer.id));

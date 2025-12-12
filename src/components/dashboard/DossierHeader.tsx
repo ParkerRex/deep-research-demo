@@ -18,7 +18,10 @@ export function DossierHeader({ lead, onGenerateCMA }: DossierHeaderProps) {
 
   // Demo-friendly auto-polling so the dashboard shows progress without user clicks.
   useEffect(() => {
-    if (lead.researchProgress?.gemini === "complete") return;
+    const shouldPoll =
+      lead.researchProgress?.gemini !== "complete" ||
+      lead.firstName === "Researching...";
+    if (!shouldPoll) return;
 
     let cancelled = false;
     const interval = setInterval(async () => {
@@ -26,9 +29,31 @@ export function DossierHeader({ lead, onGenerateCMA }: DossierHeaderProps) {
       try {
         const result = await refreshDeepResearch(lead.id);
         if (cancelled) return;
-        if (result.ok) router.refresh();
-      } catch {
-        // Ignore transient polling errors; manual refresh button still exists.
+        if (result.ok) {
+          setRefreshError(null);
+          router.refresh();
+          return;
+        }
+
+        const message =
+          "message" in result && typeof result.message === "string"
+            ? result.message
+            : `Refresh failed: ${result.status}`;
+        setRefreshError(message);
+
+        // If we don't have the necessary data to refresh, stop auto-polling.
+        if (
+          result.status === "missing_buyer" ||
+          result.status === "missing_thread" ||
+          result.status === "missing_interaction_id"
+        ) {
+          cancelled = true;
+          clearInterval(interval);
+        }
+      } catch (err) {
+        setRefreshError(
+          err instanceof Error ? err.message : "Refresh failed (unknown error)",
+        );
       }
     }, 10_000);
 
@@ -36,7 +61,7 @@ export function DossierHeader({ lead, onGenerateCMA }: DossierHeaderProps) {
       cancelled = true;
       clearInterval(interval);
     };
-  }, [lead.id, lead.researchProgress?.gemini, router]);
+  }, [lead.id, lead.firstName, lead.researchProgress?.gemini, router]);
 
   return (
     <header className="h-20 border-b border-neutral-900 flex items-center justify-between px-8 bg-neutral-950/80 backdrop-blur-sm z-10">

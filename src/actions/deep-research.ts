@@ -5,6 +5,10 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { buyers, messages, threads } from "@/db/schema";
+import {
+  getBackfillFromDeepResearchReport,
+  shouldBackfillBuyerName,
+} from "@/lib/deepResearchReport";
 import { getGeminiRequestAuthHeaders } from "@/lib/gcpAuth";
 
 type InteractionOutput = { text?: string };
@@ -199,6 +203,31 @@ export async function refreshDeepResearch(leadId: string) {
             gemini: "complete",
             logs: [...buyer.researchProgress.logs, "Deep Research complete"],
           },
+          updatedAt: new Date(),
+        })
+        .where(eq(buyers.id, leadId));
+    }
+
+    if (
+      shouldBackfillBuyerName({
+        currentFirstName: buyer.firstName,
+        currentLastName: buyer.lastName,
+      })
+    ) {
+      const backfill = getBackfillFromDeepResearchReport({
+        email: buyer.email,
+        reportText: finalText,
+      });
+
+      await db
+        .update(buyers)
+        .set({
+          firstName: backfill.firstName,
+          lastName: backfill.lastName,
+          status:
+            backfill.verdictYes === true && buyer.status === "lead"
+              ? "qualified"
+              : buyer.status,
           updatedAt: new Date(),
         })
         .where(eq(buyers.id, leadId));
