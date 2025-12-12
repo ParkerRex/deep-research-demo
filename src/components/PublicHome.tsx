@@ -51,30 +51,40 @@ export default function PublicHome({
   };
 
   return (
-    <div className="h-full w-full overflow-y-auto bg-white text-gray-900">
+    <div className="h-full w-full overflow-y-auto bg-[#0B0B0C] text-[#F5F5F5]">
       {/* Header */}
-      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-gray-100 py-4 px-6 flex justify-between items-center">
+      <header className="sticky top-0 z-30 bg-[#0B0B0C]/75 backdrop-blur-md border-b border-white/10 py-5 px-6 flex justify-between items-center">
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 bg-black rounded-lg flex items-center justify-center text-white font-bold font-serif">
+          <div className="w-9 h-9 border border-white/15 flex items-center justify-center text-white font-semibold font-serif tracking-tight">
             A
           </div>
           <span className="font-semibold tracking-tight text-lg">
             Aura Estates
           </span>
         </div>
-        <div className="hidden md:flex items-center gap-6 text-sm font-medium text-gray-500">
-          <span className="text-black cursor-pointer">Buy</span>
-          <span className="hover:text-black cursor-pointer">Rent</span>
-          <span className="hover:text-black cursor-pointer">Sell</span>
-          <span className="hover:text-black cursor-pointer">Agents</span>
+        <div className="hidden md:flex items-center gap-8 text-xs font-medium text-white/60 tracking-[0.2em] uppercase">
+          <span className="text-white cursor-pointer">Buy</span>
+          <span className="hover:text-white cursor-pointer transition-colors">
+            Rent
+          </span>
+          <span className="hover:text-white cursor-pointer transition-colors">
+            Sell
+          </span>
+          <span className="hover:text-white cursor-pointer transition-colors">
+            Agents
+          </span>
         </div>
         <div className="flex items-center gap-3">
-          <button type="button" className="p-2 hover:bg-gray-100 rounded-full">
-            <SearchIcon className="w-5 h-5" />
+          <button
+            type="button"
+            className="p-2 border border-white/10 hover:border-white/25 hover:bg-white/5 transition-colors"
+            aria-label="Search"
+          >
+            <SearchIcon className="w-5 h-5 text-white/80" />
           </button>
           <button
             type="button"
-            className="px-4 py-2 bg-black text-white rounded-full text-sm font-medium hover:bg-gray-800 transition-colors"
+            className="px-4 py-2 border border-white/15 hover:border-white/30 hover:bg-white/5 text-sm font-medium transition-colors"
           >
             Sign In
           </button>
@@ -82,27 +92,31 @@ export default function PublicHome({
       </header>
 
       {/* Hero */}
-      <div className="relative h-[60vh] bg-gray-100">
+      <div className="relative h-[68vh] bg-black">
         <Image
           src="https://picsum.photos/id/193/1600/900"
-          className="object-cover filter brightness-[0.85]"
+          className="object-cover filter brightness-[0.55] contrast-[1.05] saturate-[0.9]"
           alt="Luxury Home"
           fill
           priority
         />
-        <div className="absolute inset-0 flex flex-col justify-center items-center text-white text-center px-4">
-          <h1 className="text-5xl md:text-7xl font-serif mb-6 tracking-tight">
+        <div className="absolute inset-0 bg-linear-to-t from-black/80 via-black/30 to-black/10" />
+        <div className="absolute inset-0 flex flex-col justify-center items-center text-center px-6">
+          <h1 className="text-5xl md:text-7xl font-serif mb-6 tracking-tight text-white">
             Find your place.
           </h1>
-          <div className="w-full max-w-2xl bg-white rounded-full p-2 flex shadow-2xl">
+          <p className="max-w-2xl text-sm md:text-base text-white/70 tracking-wide mb-6">
+            Quiet luxury listings, curated for discretion and clarity.
+          </p>
+          <div className="w-full max-w-3xl border border-white/15 bg-black/35 backdrop-blur-md p-2 flex shadow-[0_30px_80px_rgba(0,0,0,0.55)]">
             <input
               type="text"
               placeholder="Address, Neighborhood, City, ZIP"
-              className="flex-1 bg-transparent px-6 py-3 text-gray-900 outline-none placeholder-gray-400"
+              className="flex-1 bg-transparent px-4 py-3 text-white outline-none placeholder-white/40"
             />
             <button
               type="button"
-              className="bg-blue-600 hover:bg-blue-700 text-white rounded-full px-8 py-3 font-medium transition-colors"
+              className="bg-white text-black hover:bg-white/90 px-8 py-3 font-medium transition-colors tracking-wide"
             >
               Search
             </button>
@@ -112,24 +126,38 @@ export default function PublicHome({
 
       {/* Listings Grid */}
       <div className="max-w-7xl mx-auto px-6 py-16">
-        <h2 className="text-3xl font-serif mb-8">Trending Listings</h2>
+        <div className="flex items-end justify-between gap-6 mb-10">
+          <div>
+            <div className="text-xs tracking-[0.2em] uppercase text-white/50">
+              Featured
+            </div>
+            <h2 className="text-3xl md:text-4xl font-serif tracking-tight mt-2">
+              Trending Listings
+            </h2>
+          </div>
+          <div className="hidden md:block text-sm text-white/60 max-w-md text-right">
+            Sharper filters. Cleaner comps. Faster decisions.
+          </div>
+        </div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
           {listings.map((listing) => (
             <div key={listing.id} className="group cursor-pointer">
-              <div className="relative overflow-hidden rounded-xl aspect-[4/3] mb-4">
+              <div className="relative overflow-hidden aspect-4/3 mb-4 border border-white/10 bg-black">
                 <Image
                   src={listing.image}
                   alt={listing.address}
-                  className="object-cover transition-transform duration-500 group-hover:scale-105"
+                  className="object-cover transition-transform duration-700 group-hover:scale-[1.03]"
                   fill
                 />
+                <div className="absolute inset-0 bg-linear-to-t from-black/70 via-black/10 to-transparent" />
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     handleLike(listing);
                   }}
-                  className="absolute top-3 right-3 p-2 bg-white/20 backdrop-blur-md hover:bg-white text-white hover:text-red-500 rounded-full transition-all"
+                  className="absolute top-3 right-3 p-2 border border-white/20 bg-black/30 backdrop-blur-md hover:bg-black/40 hover:border-white/35 text-white transition-colors"
+                  aria-label="Save listing"
                 >
                   <HeartIcon className="w-5 h-5" />
                 </button>
@@ -137,7 +165,7 @@ export default function PublicHome({
                   {listing.tags.map((tag) => (
                     <span
                       key={tag}
-                      className="px-2 py-1 bg-black/50 backdrop-blur-sm text-white text-xs rounded-md"
+                      className="px-2 py-1 border border-white/15 bg-black/35 backdrop-blur-sm text-white/90 text-[11px] tracking-wide"
                     >
                       {tag}
                     </span>
@@ -146,14 +174,14 @@ export default function PublicHome({
               </div>
               <div className="flex justify-between items-start">
                 <div>
-                  <h3 className="text-2xl font-medium text-gray-900">
+                  <h3 className="text-2xl font-medium text-white tracking-tight">
                     {listing.price}
                   </h3>
-                  <p className="text-gray-500 mt-1">
+                  <p className="text-white/60 mt-2 text-sm tracking-wide">
                     {listing.beds} bds | {listing.baths} ba |{" "}
                     {listing.sqft.toLocaleString()} sqft
                   </p>
-                  <p className="text-gray-900 font-medium mt-1 truncate">
+                  <p className="text-white/90 font-medium mt-2 truncate tracking-wide">
                     {listing.address}
                   </p>
                 </div>
@@ -165,13 +193,14 @@ export default function PublicHome({
 
       {/* Lead Capture Modal */}
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fade-in">
-          <div className="bg-white rounded-2xl w-full max-w-md p-8 relative shadow-2xl transition-all duration-500">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-fade-in">
+          <div className="bg-[#0B0B0C] w-full max-w-md p-8 relative border border-white/12 shadow-[0_40px_120px_rgba(0,0,0,0.7)] transition-all duration-500">
             {!isGenerating && (
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                className="absolute top-4 right-4 text-gray-400 hover:text-gray-900"
+                className="absolute top-4 right-4 text-white/60 hover:text-white transition-colors"
+                aria-label="Close"
               >
                 <XIcon className="w-6 h-6" />
               </button>
@@ -192,13 +221,13 @@ export default function PublicHome({
             ) : (
               <>
                 <div className="text-center mb-8">
-                  <div className="w-12 h-12 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center mx-auto mb-4">
-                    <HeartIcon fill="currentColor" className="w-6 h-6" />
+                  <div className="w-12 h-12 border border-white/15 text-white flex items-center justify-center mx-auto mb-4">
+                    <HeartIcon className="w-6 h-6" />
                   </div>
                   <h3 className="text-2xl font-serif font-medium mb-2">
                     Unlock Full Details
                   </h3>
-                  <p className="text-gray-500">
+                  <p className="text-white/60">
                     Enter your email to save this home and get a comprehensive
                     Comparative Market Analysis (CMA).
                   </p>
@@ -208,7 +237,7 @@ export default function PublicHome({
                   <div>
                     <label
                       htmlFor="email-input"
-                      className="block text-sm font-medium text-gray-700 mb-1"
+                      className="block text-xs font-medium text-white/60 mb-2 tracking-[0.2em] uppercase"
                     >
                       Email Address
                     </label>
@@ -219,18 +248,18 @@ export default function PublicHome({
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="you@example.com"
-                      className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none transition-all"
+                      className="w-full px-4 py-3 border border-white/12 bg-black/30 text-white outline-none placeholder-white/40 focus:border-white/25 transition-colors"
                     />
                   </div>
                   <button
                     type="submit"
                     disabled={isGenerating}
-                    className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-3 rounded-lg transition-all flex items-center justify-center gap-2"
+                    className="w-full bg-white text-black hover:bg-white/90 font-medium py-3 transition-colors flex items-center justify-center gap-2 tracking-wide"
                   >
                     See Full Details
                   </button>
                 </form>
-                <p className="text-xs text-center text-gray-400 mt-6">
+                <p className="text-xs text-center text-white/45 mt-6">
                   By continuing, you agree to Aura's Terms of Service and
                   Privacy Policy.
                 </p>
