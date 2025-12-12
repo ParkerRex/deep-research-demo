@@ -110,7 +110,11 @@ export function shouldBackfillBuyerName(args: {
 }) {
   const fn = args.currentFirstName.trim();
   const ln = args.currentLastName.trim();
+  const looksLikeEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fn);
   return (
-    fn === "Researching..." || fn === "" || (fn === "Unknown" && ln === "")
+    fn === "Researching..." ||
+    fn === "" ||
+    looksLikeEmail ||
+    (fn === "Unknown" && ln === "")
   );
 }

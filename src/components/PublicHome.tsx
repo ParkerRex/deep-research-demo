@@ -48,6 +48,7 @@ export default function PublicHome({
       const formData = new FormData();
       formData.append("email", normalizedEmail);
       formData.append("listingId", selectedListing.id);
+      formData.append("listingAddress", selectedListing.address);
 
       try {
         const result = await createLead(formData);

@@ -57,7 +57,7 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
           <span
             className={`text-[10px] uppercase tracking-widest border px-2 py-1 ${
               running
-                ? "border-neutral-700 text-neutral-300 animate-pulse"
+                ? "border-neutral-700 text-neutral-300"
                 : "border-neutral-700 text-white"
             }`}
           >
@@ -75,24 +75,30 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
             <div className="text-xs text-neutral-400 font-mono mb-3">
               What’s happening
             </div>
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               {steps.map((step, idx) => {
                 const stepRank = idx + 1;
                 const active = stageRank === stepRank;
                 const done = stageRank > stepRank;
+                const isLast = idx === steps.length - 1;
                 return (
-                  <div key={step.key} className="flex items-center gap-2">
+                  <div key={step.key} className="flex items-start gap-3">
+                    <div className="flex flex-col items-center pt-0.5">
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          done
+                            ? "bg-neutral-200"
+                            : active
+                              ? "aura-shimmer bg-neutral-200"
+                              : "bg-neutral-800"
+                        }`}
+                      />
+                      {!isLast && (
+                        <span className="mt-1.5 h-4 w-px bg-neutral-900" />
+                      )}
+                    </div>
                     <span
-                      className={`w-2 h-2 rounded-full ${
-                        done
-                          ? "bg-neutral-200"
-                          : active
-                            ? "bg-neutral-500 animate-pulse"
-                            : "bg-neutral-800"
-                      }`}
-                    />
-                    <span
-                      className={`text-xs ${
+                      className={`text-[11px] leading-4 ${
                         done
                           ? "text-neutral-200"
                           : active
@@ -211,7 +217,7 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
               </div>
               {running && (
                 <div className="mt-4 h-1 w-full bg-neutral-900 rounded-full overflow-hidden">
-                  <div className="h-full w-1/3 bg-neutral-600 animate-pulse" />
+                  <div className="h-full w-1/3 aura-shimmer" />
                 </div>
               )}
             </div>

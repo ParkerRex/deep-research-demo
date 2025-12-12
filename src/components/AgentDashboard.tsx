@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { seedDemoData } from "@/actions/seed-demo";
 import { generateCMA } from "@/app/actions";
+import { getDeepResearchStatus } from "@/lib/deepResearchStatus";
 import type { Buyer, LeadStatus, Thread } from "@/types";
 import Copilot from "./Copilot";
 import { AssetsSignals } from "./dashboard/AssetsSignals";
@@ -16,6 +17,59 @@ import { Timeline } from "./dashboard/Timeline";
 
 interface AgentDashboardProps {
   leads: Buyer[];
+}
+
+function extractAfterLabel(text: string, label: string) {
+  const re = new RegExp(
+    String.raw`(?:^|\n)\s*(?:[-*]\s*)?(?:\*\*)?${label}(?:\*\*)?\s*:\s*([^\n]+)`,
+    "i",
+  );
+  const match = text.match(re);
+  return match?.[1]?.trim() ?? null;
+}
+
+function ReportInsightCard({ reportText }: { reportText: string }) {
+  const verdict =
+    extractAfterLabel(reportText, "Verdict") ??
+    extractAfterLabel(reportText, "Executive Summary") ??
+    null;
+  const recommendedApproach =
+    extractAfterLabel(reportText, "Recommended Approach") ??
+    extractAfterLabel(reportText, "Approach") ??
+    null;
+
+  return (
+    <div className="col-span-12 lg:col-span-8 bg-neutral-900/20 border border-neutral-800 p-8 relative overflow-hidden rounded-sm">
+      <div className="absolute top-0 right-0 p-4 opacity-[0.06]">
+        <div className="w-32 h-32 rounded-full border border-white/20" />
+      </div>
+      <div className="relative z-10">
+        <div className="flex items-center gap-2 mb-6 text-neutral-500">
+          <span className="text-xs font-bold uppercase tracking-widest">
+            Strategic Insight
+          </span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-8 border-t border-neutral-800 pt-6">
+          <div>
+            <span className="text-[10px] font-bold uppercase tracking-widest text-neutral-500 block mb-2">
+              Verdict
+            </span>
+            <p className="text-sm leading-relaxed text-neutral-200">
+              {verdict ?? "—"}
+            </p>
+          </div>
+          <div>
+            <span className="text-[10px] font-bold uppercase tracking-widest text-neutral-500 block mb-2">
+              Recommended approach
+            </span>
+            <p className="text-sm leading-relaxed text-neutral-200">
+              {recommendedApproach ?? "—"}
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export default function AgentDashboard({ leads }: AgentDashboardProps) {
@@ -38,6 +92,39 @@ export default function AgentDashboard({ leads }: AgentDashboardProps) {
   }, [leads, selectedLeadId]);
 
   const selectedLead = localLeads.find((l) => l.id === selectedLeadId);
+  const deepResearchStatus = useMemo(
+    () => (selectedLead ? getDeepResearchStatus(selectedLead) : null),
+    [selectedLead],
+  );
+
+  const hasStrategy = Boolean(
+    selectedLead &&
+      (selectedLead.strategy.compliment.trim() ||
+        selectedLead.strategy.commonGround.trim() ||
+        selectedLead.strategy.suggestedApproach.trim()),
+  );
+  const showReportInsightFallback = Boolean(
+    selectedLead && !hasStrategy && deepResearchStatus?.hasReport,
+  );
+
+  const hasPersonal = Boolean(
+    selectedLead &&
+      ((selectedLead.jobTitle?.trim() ?? "") ||
+        selectedLead.placeOfWork.trim() ||
+        selectedLead.spouseName?.trim() ||
+        selectedLead.kids.length > 0 ||
+        selectedLead.currentProperties.some((p) => p.address.trim())),
+  );
+
+  const netWorth = selectedLead?.assets.estimatedNetWorth.trim() ?? "";
+  const hasAssetsSignals = Boolean(
+    selectedLead &&
+      ((selectedLead.assets.vehicles?.length ?? 0) > 0 ||
+        selectedLead.social.posts.length > 0 ||
+        (netWorth !== "" &&
+          netWorth !== "Unknown" &&
+          netWorth !== "Analyzing...")),
+  );
 
   const filteredLeads =
     filter === "all"
@@ -151,16 +238,24 @@ export default function AgentDashboard({ leads }: AgentDashboardProps) {
                 <DeepResearchPanel lead={selectedLead} />
 
                 <div className="grid grid-cols-12 gap-6">
-                  <StrategyInsight strategy={selectedLead.strategy} />
+                  {hasStrategy ? (
+                    <StrategyInsight strategy={selectedLead.strategy} />
+                  ) : showReportInsightFallback ? (
+                    <ReportInsightCard
+                      reportText={deepResearchStatus?.reportMessage?.text ?? ""}
+                    />
+                  ) : null}
                   <Timeline timeline={selectedLead.timeline} />
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <PersonalDossier lead={selectedLead} />
-                  <AssetsSignals
-                    assets={selectedLead.assets}
-                    social={selectedLead.social}
-                  />
+                  {hasPersonal ? <PersonalDossier lead={selectedLead} /> : null}
+                  {hasAssetsSignals ? (
+                    <AssetsSignals
+                      assets={selectedLead.assets}
+                      social={selectedLead.social}
+                    />
+                  ) : null}
                 </div>
               </div>
             </main>

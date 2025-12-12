@@ -131,10 +131,13 @@ export async function checkLeadEmail(rawEmail: string) {
 export async function createLead(formData: FormData) {
   const emailValue = formData.get("email");
   const listingIdValue = formData.get("listingId");
+  const listingAddressValue = formData.get("listingAddress");
 
   const email =
     typeof emailValue === "string" ? emailValue.trim().toLowerCase() : "";
   const listingId = typeof listingIdValue === "string" ? listingIdValue : "";
+  const listingAddress =
+    typeof listingAddressValue === "string" ? listingAddressValue.trim() : "";
 
   if (!email) {
     throw new Error("Email is required");
@@ -231,10 +234,13 @@ export async function createLead(formData: FormData) {
 
   // 2b. Add Timeline Inquiry Event
   if (listingId) {
+    const description = listingAddress
+      ? `Inquired about ${listingAddress}`
+      : `Inquired about listing ${listingId}`;
     await db.insert(timelineEvents).values({
       buyerId: newBuyer.id,
       type: "inquiry",
-      description: `Inquired about listing ${listingId}`,
+      description,
     });
   }
 

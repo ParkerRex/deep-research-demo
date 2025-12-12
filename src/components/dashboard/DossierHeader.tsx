@@ -46,7 +46,12 @@ export function DossierHeader({ lead, onGenerateCMA }: DossierHeaderProps) {
         <h2 className="text-3xl font-serif text-white">
           {lead.firstName} {lead.lastName}
         </h2>
-        <span className="font-mono text-sm text-neutral-500">{lead.id}</span>
+        <span
+          className="font-mono text-[11px] text-neutral-500 max-w-[320px] truncate"
+          title={lead.email}
+        >
+          {lead.email}
+        </span>
       </div>
       <div className="flex items-center gap-3">
         {status.stage !== "not_started" && (
@@ -67,11 +72,6 @@ export function DossierHeader({ lead, onGenerateCMA }: DossierHeaderProps) {
             >
               {status.label}
             </span>
-            {refreshState.isRefreshing && (
-              <span className="text-[10px] font-mono text-neutral-500 animate-pulse">
-                updating…
-              </span>
-            )}
             {status.lastUpdateAt && (
               <span className="text-[10px] font-mono text-neutral-600">
                 {new Date(status.lastUpdateAt).toLocaleTimeString([], {
