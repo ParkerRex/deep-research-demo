@@ -59,7 +59,9 @@ export async function getGeminiRequestAuthHeaders(): Promise<
       kind: "oauth",
       headers: {
         Authorization: `Bearer ${token}`,
-        ...(projectForBilling ? { "x-goog-user-project": projectForBilling } : {}),
+        ...(projectForBilling
+          ? { "x-goog-user-project": projectForBilling }
+          : {}),
       },
     };
   }
@@ -74,8 +76,9 @@ export async function getGeminiRequestAuthHeaders(): Promise<
     kind: "apiKey",
     headers: {
       ...(apiKey ? { "x-goog-api-key": apiKey } : {}),
-      ...(projectForBilling ? { "x-goog-user-project": projectForBilling } : {}),
+      ...(projectForBilling
+        ? { "x-goog-user-project": projectForBilling }
+        : {}),
     },
   };
 }
-
