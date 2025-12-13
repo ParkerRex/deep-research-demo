@@ -1,5 +1,9 @@
+"use client";
+
+import { useState } from "react";
 import type { Buyer } from "@/types";
-import { MenuIcon, SearchIcon } from "../Icons";
+import { MenuIcon, PlusIcon, SearchIcon } from "../Icons";
+import { AddContactModal } from "./AddContactModal";
 import { LeadListItem } from "./LeadListItem";
 
 interface SidebarProps {
@@ -17,6 +21,8 @@ export function Sidebar({
   isOpen,
   onToggle,
 }: SidebarProps) {
+  const [addContactOpen, setAddContactOpen] = useState(false);
+
   return (
     <div
       className={`
@@ -39,13 +45,24 @@ export function Sidebar({
             <div className="font-serif font-bold text-xl">A</div>
           </div>
         )}
-        <button
-          type="button"
-          onClick={onToggle}
-          className="text-neutral-600 hover:text-white transition-colors"
-        >
-          <MenuIcon className="w-5 h-5" />
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setAddContactOpen(true)}
+            className="text-neutral-600 hover:text-white transition-colors border border-neutral-900 hover:border-neutral-700 rounded-sm px-2 py-2"
+            aria-label="Add contact"
+          >
+            <PlusIcon className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            onClick={onToggle}
+            className="text-neutral-600 hover:text-white transition-colors"
+            aria-label={isOpen ? "Collapse sidebar" : "Expand sidebar"}
+          >
+            <MenuIcon className="w-5 h-5" />
+          </button>
+        </div>
       </div>
 
       {isOpen && (
@@ -72,6 +89,11 @@ export function Sidebar({
           />
         ))}
       </div>
+
+      <AddContactModal
+        open={addContactOpen}
+        onClose={() => setAddContactOpen(false)}
+      />
     </div>
   );
 }

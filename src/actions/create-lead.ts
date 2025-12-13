@@ -56,11 +56,75 @@ Please structure your response into the following detailed sections using Markdo
 Think step-by-step. First, analyze the email address itself for clues. Second, cross-reference with known public figures. Third, compile the data.
 `;
 
+const DEEP_RESEARCH_NAME_PROMPT = `
+Role: Act as a Senior Luxury Real Estate Analyst.
+
+Context: I am a real estate broker qualifying a high-value inbound lead.
+
+The lead provided the name: {{NAME}}.
+No email address was provided.
+
+I need to verify if this is a qualified buyer, understand their asset portfolio, and determine their housing requirements without running a formal credit check.
+
+Task: Conduct a comprehensive "Buyer Qualification Dossier" based on the provided name. Use Gemini Deep Research to synthesize a plausible profile using publicly available signals and reasonable inferences.
+
+Constraint Checklist & Confidence Score:
+1. Use ONLY publicly available information.
+2. If the individual is a public figure, summarize known asset data.
+3. If the individual is a private citizen, outline the *strategy* or *likely indicators* you would seek using public sources, without guessing private details.
+4. Do not violate user privacy policies (e.g., do not generate specific home addresses for non-public figures).
+
+Please structure your response into the following detailed sections using Markdown:
+
+### Section 1: Identity & Professional Profile
+* **Name & Associations:** Identify the likely person matching this name and any public associations (be explicit about ambiguity).
+* **Role & Workplace:** Summarize publicly available role/workplace signals.
+* **Professional History:** Summary of associated businesses, board memberships, or executive roles.
+
+### Section 2: Asset & Buying Power Signal
+* **Asset Estimation:** Based on public net worth data or salary bands, estimate their buying power.
+* **Property Portfolio:** List known real estate holdings or types of properties they historically purchase.
+* **Business Ventures:** List associated LLCs or major investments.
+
+### Section 3: Household & Lifestyle Indicators (Housing Needs)
+* **Demographics:** Infer household size based on public bios (e.g., children/spouse logic).
+* **Location Preferences:** Based on work locations or recent news, where are they likely looking?
+
+### Section 4: Social & Behavioral Analysis
+* **Recent Activity:** Summarize recent public posts or news headlines that indicate a life event.
+* **Authenticity Check:** What is the likelihood this lead is real vs. a prank?
+
+### Section 5: Executive Summary
+* **Verdict:** Is this a serious buyer? Yes/No.
+* **Recommended Approach:** How should I reply?
+
+Think step-by-step. First, disambiguate the name using public sources. Second, compile the most likely match and note uncertainty. Third, compile the data.
+`;
+
 type InteractionResponse = {
   id: string;
   status?: string;
   outputs?: { text?: string }[];
 };
+
+function toEmailSlug(text: string) {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ".")
+    .replace(/^\.+|\.+$/g, "")
+    .slice(0, 48);
+}
+
+function createPlaceholderEmail(args: { firstName: string; lastName: string }) {
+  const base =
+    `${toEmailSlug(args.firstName)}.${toEmailSlug(args.lastName)}`.replace(
+      /^\.+|\.+$/g,
+      "",
+    ) || "contact";
+  const nonce = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  return `${base}+${nonce}@no-email.invalid`;
+}
 
 function formatDeepResearchAuthHint(message: string) {
   // Make the most common Vertex/OAuth setup issues actionable in the UI/logs.
@@ -128,18 +192,33 @@ export async function checkLeadEmail(rawEmail: string) {
 export async function createLead(formData: FormData) {
   await ensureDbSchema();
   const emailValue = formData.get("email");
+  const firstNameValue = formData.get("firstName");
+  const lastNameValue = formData.get("lastName");
   const listingIdValue = formData.get("listingId");
   const listingAddressValue = formData.get("listingAddress");
 
-  const email =
+  const submittedEmail =
     typeof emailValue === "string" ? emailValue.trim().toLowerCase() : "";
+  const submittedFirstName =
+    typeof firstNameValue === "string" ? firstNameValue.trim() : "";
+  const submittedLastName =
+    typeof lastNameValue === "string" ? lastNameValue.trim() : "";
   const listingId = typeof listingIdValue === "string" ? listingIdValue : "";
   const listingAddress =
     typeof listingAddressValue === "string" ? listingAddressValue.trim() : "";
 
-  if (!email) {
-    throw new Error("Email is required");
+  const hasEmail = Boolean(submittedEmail);
+  const hasFullName = Boolean(submittedFirstName && submittedLastName);
+  if (!hasEmail && !hasFullName) {
+    throw new Error("Email or full name is required");
   }
+
+  const email = hasEmail
+    ? submittedEmail
+    : createPlaceholderEmail({
+        firstName: submittedFirstName,
+        lastName: submittedLastName,
+      });
 
   // 1. Create (or reuse) the Buyer record in DB.
   // Prod 500s commonly happen here due to the unique constraint on buyers.email.
@@ -149,17 +228,33 @@ export async function createLead(formData: FormData) {
   });
 
   const alreadyExisted = Boolean(existingBuyer);
+  const shouldUpdateBuyerName = Boolean(
+    existingBuyer &&
+      (submittedFirstName || submittedLastName) &&
+      shouldBackfillBuyerName({
+        currentFirstName: existingBuyer.firstName,
+        currentLastName: existingBuyer.lastName,
+      }),
+  );
 
   const [newBuyer] = existingBuyer
     ? [
         existingBuyer.assets &&
         existingBuyer.strategy &&
-        existingBuyer.researchProgress
+        existingBuyer.researchProgress &&
+        !shouldUpdateBuyerName
           ? existingBuyer
           : await (async () => {
               const [updated] = await db
                 .update(buyers)
                 .set({
+                  ...(shouldUpdateBuyerName
+                    ? {
+                        firstName:
+                          submittedFirstName || existingBuyer.firstName,
+                        lastName: submittedLastName || existingBuyer.lastName,
+                      }
+                    : {}),
                   // Only initialize missing flexible fields; avoid clobbering real data.
                   assets:
                     existingBuyer.assets ??
@@ -193,8 +288,8 @@ export async function createLead(formData: FormData) {
         .insert(buyers)
         .values({
           email,
-          firstName: "Researching...", // Placeholder until we parse or user updates
-          lastName: "",
+          firstName: submittedFirstName || "Researching...", // Placeholder until we parse or user updates
+          lastName: submittedLastName || "",
           status: "lead",
           intent: "buy", // Default
           assets: {
@@ -312,7 +407,12 @@ export async function createLead(formData: FormData) {
     // 3. Start Deep Research via the Interactions API (background task).
     // Docs: https://ai.google.dev/gemini-api/docs/interactions?ua=deep-research#rest_1
     try {
-      const filledPrompt = DEEP_RESEARCH_PROMPT.replace("{{EMAIL}}", email);
+      const filledPrompt = hasEmail
+        ? DEEP_RESEARCH_PROMPT.replace("{{EMAIL}}", email)
+        : DEEP_RESEARCH_NAME_PROMPT.replace(
+            "{{NAME}}",
+            `${submittedFirstName} ${submittedLastName}`.trim(),
+          );
 
       const initialInteraction =
         await createDeepResearchInteraction(filledPrompt);
@@ -360,6 +460,7 @@ export async function createLead(formData: FormData) {
 This is a demo dossier generated to keep the workflow usable.
 
 ### 1. Identity & Professional Profile
+- **Name:** ${`${newBuyer.firstName} ${newBuyer.lastName}`.trim() || "Unknown"}
 - **Email:** ${email}
 - **Likely profile:** high-intent inbound luxury buyer (email submitted via CMA unlock).
 

@@ -93,4 +93,41 @@ test.describe("Lead Capture Flow", () => {
       await cleanupBuyerByEmail(uniqueEmail);
     }
   });
+
+  test("Add contact from dashboard by name only", async ({ page }) => {
+    const firstName = "Test";
+    const lastName = `Contact${Date.now()}`;
+    let createdEmail: string | null = null;
+
+    try {
+      await page.goto("/dashboard");
+
+      await page.getByRole("button", { name: "Add contact" }).click();
+
+      const dialog = page.getByRole("dialog", { name: "Add contact" });
+      await expect(dialog).toBeVisible();
+
+      await dialog.getByLabel("First name").fill(firstName);
+      await dialog.getByLabel("Last name").fill(lastName);
+
+      await dialog.getByRole("button", { name: "Create" }).click();
+
+      await expect(page).toHaveURL(/.*dashboard\?leadId=.*/, {
+        timeout: 15000,
+      });
+
+      // Verify we landed on that lead (header shows the provided name).
+      await expect(page.getByRole("heading", { level: 2 })).toContainText(
+        `${firstName} ${lastName}`,
+      );
+
+      const emailSpan = page.locator('span[title$="@no-email.invalid"]');
+      await expect(emailSpan).toBeVisible({ timeout: 10000 });
+      createdEmail = await emailSpan.getAttribute("title");
+    } finally {
+      if (createdEmail) {
+        await cleanupBuyerByEmail(createdEmail);
+      }
+    }
+  });
 });

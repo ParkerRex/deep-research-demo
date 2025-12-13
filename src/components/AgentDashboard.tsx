@@ -1,5 +1,6 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { generateCMA } from "@/actions/dossier";
 import { seedDemoData } from "@/actions/seed-demo";
@@ -73,6 +74,9 @@ function ReportInsightCard({ reportText }: { reportText: string }) {
 }
 
 export default function AgentDashboard({ leads }: AgentDashboardProps) {
+  const searchParams = useSearchParams();
+  const leadIdFromUrl = searchParams.get("leadId");
+
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(
     leads.length > 0 ? leads[0].id : null,
   );
@@ -90,6 +94,14 @@ export default function AgentDashboard({ leads }: AgentDashboardProps) {
       setSelectedLeadId(leads[0].id);
     }
   }, [leads, selectedLeadId]);
+
+  useEffect(() => {
+    if (!leadIdFromUrl) return;
+    const exists = localLeads.some((l) => l.id === leadIdFromUrl);
+    if (!exists) return;
+    if (selectedLeadId === leadIdFromUrl) return;
+    setSelectedLeadId(leadIdFromUrl);
+  }, [leadIdFromUrl, localLeads, selectedLeadId]);
 
   const selectedLead = localLeads.find((l) => l.id === selectedLeadId);
   const deepResearchStatus = useMemo(
