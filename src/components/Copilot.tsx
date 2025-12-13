@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { chatWithCopilot } from "@/actions/copilot";
 import type { Buyer, ChatMessage, Thread } from "@/types";
 import { ChatInput } from "./copilot/ChatInput";
 import { ChatView } from "./copilot/ChatView";
 import { CopilotHeader } from "./copilot/CopilotHeader";
+import { EnrichmentView } from "./copilot/EnrichmentView";
 import { ResearchView } from "./copilot/ResearchView";
 
 interface CopilotProps {
@@ -24,29 +25,79 @@ export default function Copilot({
 
   // Get threads from currentLead (source of truth is parent)
   const allThreads = currentLead?.threads || [];
-  const threads = allThreads.filter(
-    (t) => t.type !== "enrichment" && t.title !== "Profile Enrichment",
+  const visibleThreads = useMemo(() => {
+    if (!currentLead) return [];
+
+    const existingEnrichment =
+      allThreads.find(
+        (t) => t.type === "enrichment" || t.title === "Profile Enrichment",
+      ) ?? null;
+
+    const syntheticEnrichment: Thread = {
+      id: `th-enrichment-${currentLead.id}`,
+      title: "Profile updates",
+      type: "enrichment",
+      messages: [],
+    };
+
+    const base = [...allThreads];
+    const enrichmentThread =
+      existingEnrichment ??
+      (currentLead.enrichmentStatus &&
+      currentLead.enrichmentStatus !== "idle" &&
+      currentLead.enrichmentStatus !== "applied"
+        ? syntheticEnrichment
+        : null);
+
+    if (enrichmentThread && !base.some((t) => t.id === enrichmentThread.id)) {
+      base.push(enrichmentThread);
+    }
+
+    return base.map((t) =>
+      t.title === "Profile Enrichment"
+        ? { ...t, title: "Profile updates", type: "enrichment" as const }
+        : t,
+    );
+  }, [allThreads, currentLead]);
+
+  const activeThread = useMemo(
+    () => visibleThreads.find((t) => t.id === activeThreadId),
+    [activeThreadId, visibleThreads],
   );
-  const activeThread = threads.find((t) => t.id === activeThreadId);
 
   useEffect(() => {
     if (currentLead) {
-      if (!activeThreadId || !threads.find((t) => t.id === activeThreadId)) {
-        const researchThread = threads.find((t) => t.type === "research");
-        const defaultChat = threads.find((t) => t.type === "chat");
+      if (
+        !activeThreadId ||
+        !visibleThreads.find((t) => t.id === activeThreadId)
+      ) {
+        const researchThread = visibleThreads.find(
+          (t) => t.type === "research",
+        );
+        const defaultChat = visibleThreads.find((t) => t.type === "chat");
+        const enrichment = visibleThreads.find((t) => t.type === "enrichment");
 
-        if (currentLead.firstName === "Researching..." && researchThread) {
+        if (
+          (currentLead.enrichmentStatus === "running" ||
+            currentLead.enrichmentStatus === "needs_confirmation") &&
+          enrichment
+        ) {
+          setActiveThreadId(enrichment.id);
+        } else if (
+          currentLead.firstName === "Researching..." &&
+          researchThread
+        ) {
           setActiveThreadId(researchThread.id);
         } else if (defaultChat) {
           setActiveThreadId(defaultChat.id);
-        } else if (threads.length > 0) {
-          setActiveThreadId(threads[0].id);
+        } else if (visibleThreads.length > 0) {
+          setActiveThreadId(visibleThreads[0].id);
         }
       }
     } else {
       setActiveThreadId(null);
     }
-  }, [currentLead, activeThreadId, threads]);
+  }, [currentLead, activeThreadId, visibleThreads]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Scroll needs to trigger on these updates
   useEffect(() => {
@@ -67,6 +118,27 @@ export default function Copilot({
     const updatedThreads = [...allThreads, newThread];
     onUpdateThreads(currentLead.id, updatedThreads);
     setActiveThreadId(newThread.id);
+  };
+
+  const appendMessageToThread = (threadId: string, msg: ChatMessage) => {
+    if (!currentLead || !onUpdateThreads) return;
+    const updatedThreads = (() => {
+      const existing = allThreads.find((t) => t.id === threadId);
+      if (!existing) {
+        // Create the thread locally (useful for enrichment pseudo-thread).
+        const created: Thread = {
+          id: threadId,
+          title: "Profile updates",
+          type: "enrichment",
+          messages: [msg],
+        };
+        return [...allThreads, created];
+      }
+      return allThreads.map((t) =>
+        t.id === threadId ? { ...t, messages: [...t.messages, msg] } : t,
+      );
+    })();
+    onUpdateThreads(currentLead.id, updatedThreads);
   };
 
   const handleSelectThread = (id: string) => {
@@ -145,7 +217,7 @@ export default function Copilot({
   return (
     <div className="w-[340px] border-l border-neutral-800 bg-neutral-950 flex flex-col h-full">
       <CopilotHeader
-        threads={threads}
+        threads={visibleThreads}
         activeThreadId={activeThreadId}
         onSelectThread={handleSelectThread}
         onCreateThread={createNewThread}
@@ -154,6 +226,26 @@ export default function Copilot({
       <div className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar">
         {activeThread?.type === "research" ? (
           <ResearchView lead={currentLead} />
+        ) : activeThread?.type === "enrichment" ? (
+          <>
+            <ChatView
+              messages={activeThread?.messages || []}
+              isLoading={false}
+            />
+            <EnrichmentView
+              lead={currentLead}
+              thread={activeThread}
+              onAppendMessage={(m) => {
+                const msg: ChatMessage = {
+                  id: `msg-${Date.now()}`,
+                  role: m.role,
+                  text: m.text,
+                  timestamp: new Date(),
+                };
+                appendMessageToThread(activeThread.id, msg);
+              }}
+            />
+          </>
         ) : (
           <ChatView
             messages={activeThread?.messages || []}
@@ -163,14 +255,15 @@ export default function Copilot({
         <div ref={messagesEndRef} />
       </div>
 
-      {activeThread?.type !== "research" && (
-        <ChatInput
-          value={input}
-          onChange={setInput}
-          onSend={handleSend}
-          isLoading={isLoading}
-        />
-      )}
+      {activeThread?.type !== "research" &&
+        activeThread?.type !== "enrichment" && (
+          <ChatInput
+            value={input}
+            onChange={setInput}
+            onSend={handleSend}
+            isLoading={isLoading}
+          />
+        )}
     </div>
   );
 }

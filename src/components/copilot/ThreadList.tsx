@@ -14,8 +14,10 @@ export function ThreadList({
   onSelectThread,
   onCreateThread,
 }: ThreadListProps) {
-  const visibleThreads = threads.filter(
-    (t) => t.type !== "enrichment" && t.title !== "Profile Enrichment",
+  const visibleThreads = threads.map((t) =>
+    t.title === "Profile Enrichment"
+      ? { ...t, title: "Profile updates", type: "enrichment" as const }
+      : t,
   );
 
   return (

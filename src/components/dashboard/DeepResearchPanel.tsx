@@ -1,11 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  applyEnrichmentDraft,
-  discardEnrichmentDraft,
-} from "@/actions/enrichment";
+import { useMemo, useState } from "react";
 import { Markdown } from "@/components/Markdown";
 import { getDeepResearchStatus } from "@/lib/deepResearchStatus";
 import type { Buyer, Thread } from "@/types";
@@ -102,13 +97,7 @@ function linkifyCitations(
   });
 }
 
-function formatConfidence(value: number) {
-  if (!Number.isFinite(value)) return "—";
-  return `${Math.round(value * 100)}%`;
-}
-
 export function DeepResearchPanel({ lead }: { lead: Buyer }) {
-  const router = useRouter();
   const thread = useMemo(
     () => getDeepResearchThread(lead.threads),
     [lead.threads],
@@ -121,20 +110,6 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
 
   const running = status.stage !== "complete" && status.stage !== "not_started";
   const hasReport = status.hasReport;
-
-  const [isApplying, setIsApplying] = useState(false);
-  const [enrichmentStreamingText, setEnrichmentStreamingText] = useState("");
-  const [enrichmentStreamError, setEnrichmentStreamError] = useState<
-    string | null
-  >(null);
-  const [showRawEnrichmentJson, setShowRawEnrichmentJson] = useState(false);
-  const enrichmentStreamRef = useRef<{
-    es: EventSource;
-    onDelta: (e: Event) => void;
-    onProgress: (e: Event) => void;
-    onFinal: (e: Event) => void;
-    onError: (e: Event) => void;
-  } | null>(null);
 
   const reportText = status.reportMessage?.text ?? "";
   const citeNumbers = useMemo(
@@ -166,98 +141,6 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
 
   const enrichmentDraft = lead.enrichmentDraft;
   const enrichmentStatus = lead.enrichmentStatus ?? "idle";
-
-  const canStartEnrichment =
-    hasReport &&
-    enrichmentStatus !== "applied" &&
-    !(enrichmentStatus === "needs_confirmation" && enrichmentDraft);
-
-  const cleanupEnrichmentStream = useCallback(() => {
-    const current = enrichmentStreamRef.current;
-    if (!current) return;
-    try {
-      current.es.removeEventListener("delta", current.onDelta);
-      current.es.removeEventListener("progress", current.onProgress);
-      current.es.removeEventListener("final_proposal", current.onFinal);
-      current.es.removeEventListener("error", current.onError);
-      current.es.close();
-    } catch {
-      // ignore
-    } finally {
-      enrichmentStreamRef.current = null;
-    }
-  }, []);
-
-  const startEnrichmentStream = useCallback(() => {
-    if (!canStartEnrichment) return;
-
-    setEnrichmentStreamError(null);
-    setEnrichmentStreamingText("");
-
-    cleanupEnrichmentStream();
-
-    const es = new EventSource(`/api/enrichment/stream?leadId=${lead.id}`);
-
-    const onDelta = (e: Event) => {
-      try {
-        const data = JSON.parse((e as MessageEvent).data);
-        if (typeof data?.text === "string") {
-          setEnrichmentStreamingText((t) => t + data.text);
-        }
-      } catch {
-        // ignore
-      }
-    };
-
-    const onProgress = (e: Event) => {
-      try {
-        const data = JSON.parse((e as MessageEvent).data);
-        const line = typeof data?.line === "string" ? data.line : null;
-        if (line)
-          setEnrichmentStreamingText((t) => (t ? `${t}\n${line}` : line));
-      } catch {
-        // ignore
-      }
-    };
-
-    const onFinal = (_e: Event) => {
-      router.refresh();
-      cleanupEnrichmentStream();
-    };
-
-    const onError = (e: Event) => {
-      try {
-        const data = JSON.parse((e as MessageEvent).data);
-        const message =
-          typeof data?.message === "string"
-            ? data.message
-            : "Enrichment stream disconnected.";
-        setEnrichmentStreamError(message);
-      } catch {
-        setEnrichmentStreamError("Enrichment stream disconnected.");
-      }
-      cleanupEnrichmentStream();
-    };
-
-    es.addEventListener("delta", onDelta);
-    es.addEventListener("progress", onProgress);
-    es.addEventListener("final_proposal", onFinal);
-    es.addEventListener("error", onError);
-
-    enrichmentStreamRef.current = { es, onDelta, onProgress, onFinal, onError };
-  }, [canStartEnrichment, cleanupEnrichmentStream, lead.id, router]);
-
-  useEffect(() => {
-    if (!canStartEnrichment) return;
-    if (enrichmentStatus !== "idle" && enrichmentStatus !== "error") return;
-    startEnrichmentStream();
-  }, [canStartEnrichment, enrichmentStatus, startEnrichmentStream]);
-
-  useEffect(() => {
-    return () => {
-      cleanupEnrichmentStream();
-    };
-  }, [cleanupEnrichmentStream]);
 
   const stageRank =
     status.stage === "not_started"
@@ -368,25 +251,6 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
                   Status: {enrichmentStatus}
                 </div>
               </div>
-              {hasReport && enrichmentStatus !== "applied" ? (
-                <button
-                  type="button"
-                  onClick={startEnrichmentStream}
-                  className="text-[10px] uppercase tracking-widest text-neutral-500 hover:text-white transition-colors"
-                  disabled={enrichmentStatus === "running"}
-                  title={
-                    enrichmentStatus === "running"
-                      ? "Enrichment is already running"
-                      : "Start enrichment"
-                  }
-                >
-                  {enrichmentStatus === "error"
-                    ? "Retry"
-                    : enrichmentStatus === "running"
-                      ? "Running"
-                      : "Start"}
-                </button>
-              ) : null}
             </div>
 
             {!hasReport ? (
@@ -397,173 +261,22 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
               <div className="mt-3 text-xs text-neutral-500 leading-relaxed">
                 Enrichment has been applied to the lead record.
               </div>
-            ) : null}
-
-            {enrichmentStreamingText.trim() ? (
-              <div className="mt-4 border border-neutral-800 bg-neutral-950/40 p-3 rounded-sm">
-                <div className="flex items-center justify-between gap-3 mb-2">
-                  <div className="text-[10px] uppercase tracking-widest text-neutral-600">
-                    Live
+            ) : (
+              <div className="mt-3 text-xs text-neutral-500 leading-relaxed">
+                Profile updates now appear inside Copilot as chat messages. Open{" "}
+                <span className="text-neutral-300">
+                  Copilot → Profile updates
+                </span>{" "}
+                to review and apply suggestions.
+                {enrichmentDraft ? (
+                  <div className="mt-2 text-[11px] text-neutral-600">
+                    {enrichmentDraft.proposedChanges.length} suggestion
+                    {enrichmentDraft.proposedChanges.length === 1 ? "" : "s"}{" "}
+                    ready to review.
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowRawEnrichmentJson((v) => !v)}
-                    className="text-[10px] uppercase tracking-widest text-neutral-600 hover:text-white transition-colors"
-                  >
-                    {showRawEnrichmentJson ? "Hide raw" : "Show raw"}
-                  </button>
-                </div>
-                <div className="text-xs text-neutral-300 whitespace-pre-wrap">
-                  {showRawEnrichmentJson
-                    ? enrichmentStreamingText
-                    : enrichmentStreamingText
-                        .split("\n")
-                        .filter((l) => !l.trim().startsWith("{"))
-                        .slice(-40)
-                        .join("\n")}
-                </div>
+                ) : null}
               </div>
-            ) : null}
-
-            {enrichmentStreamError ? (
-              <div className="mt-4 text-xs text-red-300 border border-red-900/50 bg-red-950/20 p-3 rounded-sm">
-                {enrichmentStreamError}
-              </div>
-            ) : null}
-
-            {enrichmentDraft ? (
-              <div className="mt-4 border border-neutral-800 bg-neutral-950/40 p-4 rounded-sm space-y-4">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="text-xs font-mono text-neutral-400">
-                    Proposed DB updates
-                  </div>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (isApplying) return;
-                        setIsApplying(true);
-                        setEnrichmentStreamError(null);
-                        try {
-                          await discardEnrichmentDraft(
-                            lead.id,
-                            enrichmentDraft.draftId,
-                          );
-                          router.refresh();
-                        } catch (err) {
-                          setEnrichmentStreamError(
-                            err instanceof Error ? err.message : String(err),
-                          );
-                        } finally {
-                          setIsApplying(false);
-                        }
-                      }}
-                      disabled={isApplying}
-                      className="px-3 py-1.5 text-[11px] border border-neutral-800 text-neutral-300 hover:text-white hover:border-neutral-600 transition-colors rounded-sm disabled:opacity-50"
-                    >
-                      Discard
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (isApplying) return;
-                        setIsApplying(true);
-                        setEnrichmentStreamError(null);
-                        try {
-                          await applyEnrichmentDraft(
-                            lead.id,
-                            enrichmentDraft.draftId,
-                          );
-                          router.refresh();
-                        } catch (err) {
-                          setEnrichmentStreamError(
-                            err instanceof Error ? err.message : String(err),
-                          );
-                        } finally {
-                          setIsApplying(false);
-                        }
-                      }}
-                      disabled={isApplying}
-                      className="px-3 py-1.5 text-[11px] bg-white text-black hover:bg-neutral-200 transition-colors rounded-sm disabled:opacity-50"
-                    >
-                      Apply changes
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  {enrichmentDraft.proposedChanges.length === 0 ? (
-                    <div className="text-xs text-neutral-500">
-                      No changes proposed.
-                    </div>
-                  ) : (
-                    enrichmentDraft.proposedChanges.map((c, idx) => (
-                      <div
-                        key={`${c.path}-${idx}`}
-                        className="border border-neutral-900 p-3 rounded-sm"
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="text-[11px] text-neutral-300 font-mono">
-                            {c.path}
-                          </div>
-                          <div className="text-[10px] text-neutral-600 font-mono">
-                            {formatConfidence(c.confidence)}
-                          </div>
-                        </div>
-                        <div className="mt-2 grid grid-cols-1 gap-2">
-                          <div className="text-[11px] text-neutral-500 whitespace-pre-wrap">
-                            <span className="text-neutral-600">old:</span>{" "}
-                            {c.oldValue}
-                          </div>
-                          <div className="text-[11px] text-neutral-200 whitespace-pre-wrap">
-                            <span className="text-neutral-600">new:</span>{" "}
-                            {c.newValue}
-                          </div>
-                        </div>
-                        {c.evidenceCites.length > 0 ? (
-                          <div className="mt-2 text-[11px] text-neutral-500">
-                            Evidence:{" "}
-                            {c.evidenceCites.map((n, i) => (
-                              <span key={n}>
-                                {(() => {
-                                  const href =
-                                    citationHrefByNumber[n] ??
-                                    `#cite-inline-${n}`;
-                                  const external = !href.startsWith("#");
-                                  return (
-                                    <a
-                                      href={href}
-                                      target={external ? "_blank" : undefined}
-                                      rel={
-                                        external
-                                          ? "noopener noreferrer"
-                                          : undefined
-                                      }
-                                      className="underline underline-offset-2 hover:text-white"
-                                    >
-                                      cite:{n}
-                                    </a>
-                                  );
-                                })()}
-                                {i < c.evidenceCites.length - 1 ? ", " : ""}
-                              </span>
-                            ))}
-                          </div>
-                        ) : null}
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            ) : null}
-
-            {!enrichmentDraft &&
-            (enrichmentStatus === "needs_confirmation" ||
-              enrichmentStatus === "running") ? (
-              <div className="mt-4 text-xs text-neutral-500">
-                Waiting for enrichment output…
-              </div>
-            ) : null}
+            )}
           </div>
 
           <div className="flex justify-between py-2 border-b border-neutral-800/50">
