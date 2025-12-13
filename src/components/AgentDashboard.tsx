@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { generateCMA } from "@/actions/dossier";
 import { seedDemoData } from "@/actions/seed-demo";
-import { generateCMA } from "@/app/actions";
 import { getDeepResearchStatus } from "@/lib/deepResearchStatus";
 import type { Buyer, LeadStatus, Thread } from "@/types";
 import Copilot from "./Copilot";

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { chatWithCopilot } from "@/app/actions";
+import { chatWithCopilot } from "@/actions/copilot";
 import type { Buyer, ChatMessage, Thread } from "@/types";
 import { ChatInput } from "./copilot/ChatInput";
 import { ChatView } from "./copilot/ChatView";
