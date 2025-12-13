@@ -139,6 +139,19 @@ export async function GET(req: Request) {
             message:
               "No dossier found yet. Wait for Deep Research to complete.",
           });
+          // Persist error state so the UI can react to DB-backed status.
+          await db
+            .update(buyers)
+            .set({ enrichmentStatus: "error", updatedAt: new Date() })
+            .where(eq(buyers.id, leadId));
+
+          const enrichmentThread = await ensureEnrichmentThread({ leadId });
+          await db.insert(messages).values({
+            threadId: enrichmentThread.id,
+            role: "system",
+            content:
+              "Enrichment could not start because the dossier has not been saved yet.",
+          });
           controller.close();
           return;
         }

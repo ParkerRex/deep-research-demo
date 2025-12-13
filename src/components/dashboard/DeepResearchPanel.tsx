@@ -30,7 +30,61 @@ function parseCitationNumbers(text: string) {
   return Array.from(nums).sort((a, b) => a - b);
 }
 
-function linkifyCitations(text: string, idPrefix: string) {
+function normalizeExternalUrl(raw: string | undefined) {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("#")) return null;
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://"))
+    return trimmed;
+  if (trimmed.startsWith("www.")) return `https://${trimmed}`;
+  // If it's some other scheme or relative path, don't guess.
+  return null;
+}
+
+function extractCitationUrlsFromReport(text: string) {
+  const map: Record<number, string> = {};
+
+  // Markdown reference-style links:
+  // [1]: https://example.com "Title"
+  for (const m of text.matchAll(/^\s*\[(\d+)\]:\s*(\S+)/gm)) {
+    const n = Number(m[1]);
+    const url = normalizeExternalUrl(m[2]);
+    if (Number.isFinite(n) && url) map[n] = url;
+  }
+
+  // Common "Sources" list formats, e.g.:
+  // - [1] Title — https://example.com
+  // - 1. Title: https://example.com
+  for (const m of text.matchAll(
+    /^\s*(?:[-*]\s*)?(?:(\d+)[.)]|\[(\d+)\])\s+(.+)$/gm,
+  )) {
+    const n = Number(m[1] ?? m[2]);
+    if (!Number.isFinite(n)) continue;
+    const line = String(m[3] ?? "");
+    const urlMatch = line.match(/https?:\/\/[^\s)]+/i);
+    const url = normalizeExternalUrl(urlMatch?.[0]);
+    if (url) map[n] = url;
+  }
+
+  // Explicit labels:
+  // Source 1: https://example.com
+  for (const m of text.matchAll(
+    /\b(?:source|citation)\s+(\d+)\s*:\s*(https?:\/\/[^\s)]+)/gi,
+  )) {
+    const n = Number(m[1]);
+    const url = normalizeExternalUrl(m[2]);
+    if (Number.isFinite(n) && url) map[n] = url;
+  }
+
+  return map;
+}
+
+function linkifyCitations(
+  text: string,
+  idPrefix: string,
+  hrefByCiteNumber: Record<number, string>,
+) {
   return text.replace(/\[cite:\s*([^\]]+)\]/gi, (_m, raw) => {
     const parts = String(raw)
       .split(",")
@@ -39,7 +93,10 @@ function linkifyCitations(text: string, idPrefix: string) {
     const links = parts
       .map((p) => Number(p))
       .filter((n) => Number.isFinite(n))
-      .map((n) => `[${n}](#cite-${idPrefix}-${n})`)
+      .map((n) => {
+        const href = hrefByCiteNumber[n] ?? `#cite-${idPrefix}-${n}`;
+        return `[${n}](${href})`;
+      })
       .join(", ");
     return links ? `(${links})` : "";
   });
@@ -71,21 +128,41 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
     string | null
   >(null);
   const [showRawEnrichmentJson, setShowRawEnrichmentJson] = useState(false);
-  const enrichmentEventSourceRef = useRef<EventSource | null>(null);
+  const enrichmentStreamRef = useRef<{
+    es: EventSource;
+    onDelta: (e: Event) => void;
+    onProgress: (e: Event) => void;
+    onFinal: (e: Event) => void;
+    onError: (e: Event) => void;
+  } | null>(null);
 
   const reportText = status.reportMessage?.text ?? "";
   const citeNumbers = useMemo(
     () => parseCitationNumbers(reportText),
     [reportText],
   );
-  const linkedReportText = useMemo(
-    () => linkifyCitations(reportText, "inline"),
+  const citationUrlsFromReport = useMemo(
+    () => extractCitationUrlsFromReport(reportText),
     [reportText],
   );
-  const linkedReportTextModal = useMemo(
-    () => linkifyCitations(reportText, "modal"),
-    [reportText],
-  );
+  const citationHrefByNumber = useMemo(() => {
+    const map: Record<number, string> = {};
+    for (const n of citeNumbers) {
+      const fromDraft = normalizeExternalUrl(
+        lead.enrichmentDraft?.citationMap?.[String(n)]?.url,
+      );
+      const fromReport = normalizeExternalUrl(citationUrlsFromReport[n]);
+      const href = fromDraft ?? fromReport;
+      if (href) map[n] = href;
+    }
+    return map;
+  }, [citeNumbers, lead.enrichmentDraft?.citationMap, citationUrlsFromReport]);
+  const linkedReportText = useMemo(() => {
+    return linkifyCitations(reportText, "inline", citationHrefByNumber);
+  }, [reportText, citationHrefByNumber]);
+  const linkedReportTextModal = useMemo(() => {
+    return linkifyCitations(reportText, "modal", citationHrefByNumber);
+  }, [reportText, citationHrefByNumber]);
 
   const enrichmentDraft = lead.enrichmentDraft;
   const enrichmentStatus = lead.enrichmentStatus ?? "idle";
@@ -95,17 +172,31 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
     enrichmentStatus !== "applied" &&
     !(enrichmentStatus === "needs_confirmation" && enrichmentDraft);
 
+  const cleanupEnrichmentStream = useCallback(() => {
+    const current = enrichmentStreamRef.current;
+    if (!current) return;
+    try {
+      current.es.removeEventListener("delta", current.onDelta);
+      current.es.removeEventListener("progress", current.onProgress);
+      current.es.removeEventListener("final_proposal", current.onFinal);
+      current.es.removeEventListener("error", current.onError);
+      current.es.close();
+    } catch {
+      // ignore
+    } finally {
+      enrichmentStreamRef.current = null;
+    }
+  }, []);
+
   const startEnrichmentStream = useCallback(() => {
     if (!canStartEnrichment) return;
 
     setEnrichmentStreamError(null);
     setEnrichmentStreamingText("");
 
-    enrichmentEventSourceRef.current?.close();
-    enrichmentEventSourceRef.current = null;
+    cleanupEnrichmentStream();
 
     const es = new EventSource(`/api/enrichment/stream?leadId=${lead.id}`);
-    enrichmentEventSourceRef.current = es;
 
     const onDelta = (e: Event) => {
       try {
@@ -131,7 +222,7 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
 
     const onFinal = (_e: Event) => {
       router.refresh();
-      es.close();
+      cleanupEnrichmentStream();
     };
 
     const onError = (e: Event) => {
@@ -145,18 +236,16 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
       } catch {
         setEnrichmentStreamError("Enrichment stream disconnected.");
       }
-      try {
-        (e.target as EventSource | null)?.close();
-      } catch {
-        // ignore
-      }
+      cleanupEnrichmentStream();
     };
 
     es.addEventListener("delta", onDelta);
     es.addEventListener("progress", onProgress);
     es.addEventListener("final_proposal", onFinal);
     es.addEventListener("error", onError);
-  }, [canStartEnrichment, lead.id, router]);
+
+    enrichmentStreamRef.current = { es, onDelta, onProgress, onFinal, onError };
+  }, [canStartEnrichment, cleanupEnrichmentStream, lead.id, router]);
 
   useEffect(() => {
     if (!canStartEnrichment) return;
@@ -166,10 +255,9 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
 
   useEffect(() => {
     return () => {
-      enrichmentEventSourceRef.current?.close();
-      enrichmentEventSourceRef.current = null;
+      cleanupEnrichmentStream();
     };
-  }, []);
+  }, [cleanupEnrichmentStream]);
 
   const stageRank =
     status.stage === "not_started"
@@ -437,12 +525,26 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
                             Evidence:{" "}
                             {c.evidenceCites.map((n, i) => (
                               <span key={n}>
-                                <a
-                                  href={`#cite-inline-${n}`}
-                                  className="underline underline-offset-2 hover:text-white"
-                                >
-                                  cite:{n}
-                                </a>
+                                {(() => {
+                                  const href =
+                                    citationHrefByNumber[n] ??
+                                    `#cite-inline-${n}`;
+                                  const external = !href.startsWith("#");
+                                  return (
+                                    <a
+                                      href={href}
+                                      target={external ? "_blank" : undefined}
+                                      rel={
+                                        external
+                                          ? "noopener noreferrer"
+                                          : undefined
+                                      }
+                                      className="underline underline-offset-2 hover:text-white"
+                                    >
+                                      cite:{n}
+                                    </a>
+                                  );
+                                })()}
                                 {i < c.evidenceCites.length - 1 ? ", " : ""}
                               </span>
                             ))}
@@ -574,7 +676,9 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
                             const citation =
                               enrichmentDraft?.citationMap?.[String(n)];
                             const title = citation?.title ?? `Source ${n}`;
-                            const url = citation?.url;
+                            const url =
+                              normalizeExternalUrl(citation?.url) ??
+                              normalizeExternalUrl(citationUrlsFromReport[n]);
                             return (
                               <>
                                 <span className="font-mono text-neutral-500">
@@ -584,7 +688,7 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
                                   <a
                                     href={url}
                                     target="_blank"
-                                    rel="noreferrer"
+                                    rel="noopener noreferrer"
                                     className="underline underline-offset-2 hover:text-white"
                                   >
                                     {title}
@@ -640,7 +744,11 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
                                     enrichmentDraft?.citationMap?.[String(n)];
                                   const title =
                                     citation?.title ?? `Source ${n}`;
-                                  const url = citation?.url;
+                                  const url =
+                                    normalizeExternalUrl(citation?.url) ??
+                                    normalizeExternalUrl(
+                                      citationUrlsFromReport[n],
+                                    );
                                   return (
                                     <>
                                       <span className="font-mono text-neutral-500">
@@ -650,7 +758,7 @@ export function DeepResearchPanel({ lead }: { lead: Buyer }) {
                                         <a
                                           href={url}
                                           target="_blank"
-                                          rel="noreferrer"
+                                          rel="noopener noreferrer"
                                           className="underline underline-offset-2 hover:text-white"
                                         >
                                           {title}

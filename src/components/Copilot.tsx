@@ -118,9 +118,11 @@ export default function Copilot({
       };
 
       // Update threads with bot response
-      const threadsWithResponse = allThreads.map((t) => {
+      // Important: build on the already-updated threads array so we don't
+      // re-add userMsg if props update between these two writes.
+      const threadsWithResponse = updatedThreads.map((t) => {
         if (t.id === activeThreadId) {
-          return { ...t, messages: [...t.messages, userMsg, botMsg] };
+          return { ...t, messages: [...t.messages, botMsg] };
         }
         return t;
       });
