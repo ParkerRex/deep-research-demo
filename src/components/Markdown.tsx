@@ -39,7 +39,7 @@ export function Markdown({ children }: { children: string }) {
               href={href}
               className="text-white underline underline-offset-2 hover:text-neutral-200"
               target={href?.startsWith("#") ? undefined : "_blank"}
-              rel={href?.startsWith("#") ? undefined : "noreferrer"}
+              rel={href?.startsWith("#") ? undefined : "noopener noreferrer"}
               onClick={(e) => {
                 if (!href?.startsWith("#")) return;
                 e.preventDefault();
