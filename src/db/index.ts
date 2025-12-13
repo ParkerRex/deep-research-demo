@@ -1,4 +1,4 @@
-import { neon } from "@neondatabase/serverless";
+import { type NeonQueryFunction, neon } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-http";
 import * as schema from "./schema";
 
@@ -11,11 +11,25 @@ const connectionString =
   // Fallbacks used by tooling in some setups
   process.env.DATABASE_URL_UNPOOLED;
 
-if (!connectionString) {
-  throw new Error(
-    "Missing Postgres connection string. Set DATABASE_URL (preferred) or POSTGRES_URL / POSTGRES_PRISMA_URL.",
-  );
-}
+const missingConnectionStringError = new Error(
+  "Missing Postgres connection string. Set DATABASE_URL (preferred) or POSTGRES_URL / POSTGRES_PRISMA_URL.",
+);
 
-export const sql = neon(connectionString);
-export const db = drizzle({ client: sql, schema });
+type DbClient = ReturnType<typeof drizzle<typeof schema>>;
+
+export const sql: NeonQueryFunction<false, false> = connectionString
+  ? neon(connectionString)
+  : (((..._args: unknown[]) => {
+      throw missingConnectionStringError;
+    }) as unknown as NeonQueryFunction<false, false>);
+
+export const db: DbClient = connectionString
+  ? drizzle({ client: sql, schema })
+  : (new Proxy(
+      {},
+      {
+        get() {
+          throw missingConnectionStringError;
+        },
+      },
+    ) as unknown as DbClient);

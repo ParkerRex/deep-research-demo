@@ -84,24 +84,21 @@ export default function AgentDashboard({ leads }: AgentDashboardProps) {
   const [localLeads, setLocalLeads] = useState(leads);
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
-  // Sync props to local state
   useEffect(() => {
     setLocalLeads(leads);
-  }, [leads]);
 
-  useEffect(() => {
-    if (leads.length > 0 && !selectedLeadId) {
-      setSelectedLeadId(leads[0].id);
+    const existsInLeads = (id: string) => leads.some((l) => l.id === id);
+    const nextSelected =
+      leadIdFromUrl && existsInLeads(leadIdFromUrl)
+        ? leadIdFromUrl
+        : selectedLeadId && existsInLeads(selectedLeadId)
+          ? selectedLeadId
+          : (leads[0]?.id ?? null);
+
+    if (nextSelected !== selectedLeadId) {
+      setSelectedLeadId(nextSelected);
     }
-  }, [leads, selectedLeadId]);
-
-  useEffect(() => {
-    if (!leadIdFromUrl) return;
-    const exists = localLeads.some((l) => l.id === leadIdFromUrl);
-    if (!exists) return;
-    if (selectedLeadId === leadIdFromUrl) return;
-    setSelectedLeadId(leadIdFromUrl);
-  }, [leadIdFromUrl, localLeads, selectedLeadId]);
+  }, [leads, leadIdFromUrl, selectedLeadId]);
 
   const selectedLead = localLeads.find((l) => l.id === selectedLeadId);
   const deepResearchStatus = useMemo(
@@ -275,7 +272,7 @@ export default function AgentDashboard({ leads }: AgentDashboardProps) {
         ) : (
           <div className="flex flex-col items-center justify-center h-full text-neutral-600 space-y-4">
             <div className="w-16 h-16 rounded-full bg-neutral-900 flex items-center justify-center">
-              <span className="text-3xl">📭</span>
+              <div className="w-7 h-7 rounded-sm border border-neutral-700" />
             </div>
             <div className="text-center">
               <h3 className="text-xl font-medium text-neutral-400 mb-2">

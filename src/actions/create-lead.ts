@@ -541,7 +541,9 @@ This is a demo dossier generated to keep the workflow usable.
               gemini: "complete",
               logs: [
                 ...currentProgress.logs,
-                `Deep Research unavailable: ${(error as Error).message}`,
+                `Deep Research unavailable: ${
+                  error instanceof Error ? error.message : String(error)
+                }`,
                 "Demo fallback dossier generated",
               ],
             },
