@@ -38,7 +38,7 @@
     "verify": "bun run format:check && bun run lint && bun run typecheck && bun run test:unit && bun run build && bun run audit && bun run license:check && bun run pii:check"
   },
   "dependencies": {
-    "@google/genai": "1.52.0",
+    "@google/genai": "2.12.0",
     "@neondatabase/serverless": "1.1.0",
     "drizzle-orm": "0.45.2",
     "google-auth-library": "10.9.0",
