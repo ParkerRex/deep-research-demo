@@ -26,9 +26,9 @@ export function AssetsSignals({ assets, social }: AssetsSignalsProps) {
           <span className="text-xs text-neutral-500 block mb-2">
             Recent Activity
           </span>
-          {social.posts.slice(0, 2).map((post, i) => (
+          {social.posts.slice(0, 2).map((post) => (
             <div
-              key={`${post.platform}-${i}`}
+              key={`${post.platform}-${post.date}-${post.content}`}
               className="mb-3 pl-3 border-l-2 border-neutral-800"
             >
               <p className="text-xs text-neutral-400 italic">

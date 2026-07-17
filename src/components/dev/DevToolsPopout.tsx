@@ -160,16 +160,14 @@ export function DevToolsPopout(props: {
                     {(props.lead.researchProgress?.logs ?? []).length === 0 ? (
                       <div className="text-xs text-neutral-600">No logs.</div>
                     ) : (
-                      (props.lead.researchProgress?.logs ?? []).map(
-                        (line, idx) => (
-                          <div
-                            key={`${idx}-${line}`}
-                            className="text-[11px] font-mono text-neutral-400 whitespace-pre-wrap"
-                          >
-                            {line}
-                          </div>
-                        ),
-                      )
+                      (props.lead.researchProgress?.logs ?? []).map((line) => (
+                        <div
+                          key={`${props.lead.id}-${line}`}
+                          className="text-[11px] font-mono text-neutral-400 whitespace-pre-wrap"
+                        >
+                          {line}
+                        </div>
+                      ))
                     )}
                   </div>
                 </div>

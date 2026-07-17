@@ -207,7 +207,7 @@ export function EnrichmentView(props: {
               No updates suggested.
             </div>
           ) : (
-            proposed.map((c, idx) => {
+            proposed.map((c) => {
               const decision = decisions[c.path] ?? {
                 kind: "pending" as const,
               };
@@ -215,7 +215,7 @@ export function EnrichmentView(props: {
 
               return (
                 <div
-                  key={`${c.path}-${idx}`}
+                  key={c.path}
                   data-testid="enrichment-suggestion"
                   data-path={c.path}
                   className="border border-neutral-800 bg-neutral-950/40 p-4 rounded-sm space-y-3"
