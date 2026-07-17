@@ -1,76 +1,22 @@
 "use client";
 
 import Image from "next/image";
-import { useRouter } from "next/navigation";
-import type React from "react";
+import Link from "next/link";
 import { useState } from "react";
-import { checkLeadEmail, createLead } from "@/actions/create-lead";
 import type { Listing } from "@/types";
-import { AgentActivityLoader } from "./AgentActivityLoader";
 import { HeartIcon, SearchIcon, XIcon } from "./Icons";
 
 interface PublicHomeProps {
   listings: Listing[];
-  onInterest: (email: string, listingId: string) => void;
-  isGenerating: boolean;
 }
 
-export default function PublicHome({
-  listings,
-}: Omit<PublicHomeProps, "onInterest" | "isGenerating">) {
-  const router = useRouter();
+export default function PublicHome({ listings }: PublicHomeProps) {
   const [selectedListing, setSelectedListing] = useState<Listing | null>(null);
-  const [email, setEmail] = useState("");
   const [showModal, setShowModal] = useState(false);
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [alreadyHeardFromYou, setAlreadyHeardFromYou] = useState(false);
-  const [submitMessage, setSubmitMessage] = useState<string | null>(null);
 
   const handleLike = (listing: Listing) => {
     setSelectedListing(listing);
     setShowModal(true);
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (email && selectedListing) {
-      setSubmitMessage(null);
-
-      const normalizedEmail = email.trim().toLowerCase();
-      const { exists } = await checkLeadEmail(normalizedEmail);
-      setAlreadyHeardFromYou(exists);
-
-      setIsGenerating(true);
-
-      // Small delay so the loading state is visible.
-      await new Promise((resolve) => setTimeout(resolve, exists ? 400 : 800));
-
-      const formData = new FormData();
-      formData.append("email", normalizedEmail);
-      formData.append("listingId", selectedListing.id);
-      formData.append("listingAddress", selectedListing.address);
-
-      try {
-        const result = await createLead(formData);
-        if (result.alreadyExisted) {
-          setSubmitMessage(
-            "We already have your request — we’ll reach out shortly.",
-          );
-        } else {
-          setSubmitMessage("Got it — generating your full details now.");
-        }
-
-        // In the demo, we route to the agent dashboard after capture.
-        router.push(`/dashboard?leadId=${result.leadId}`);
-        setShowModal(false);
-      } catch (error) {
-        console.error("Error creating lead:", error);
-        setSubmitMessage("Something went wrong — please try again.");
-        // Ideally show error toast
-      } finally {
-        setIsGenerating(false);
-      }
-    }
   };
 
   return (
@@ -105,12 +51,12 @@ export default function PublicHome({
           >
             <SearchIcon className="w-5 h-5 text-white/80" />
           </button>
-          <button
-            type="button"
+          <Link
+            href="/login"
             className="px-4 py-2 border border-white/15 hover:border-white/30 hover:bg-white/5 text-sm font-medium transition-colors"
           >
             Sign In
-          </button>
+          </Link>
         </div>
       </header>
 
@@ -129,8 +75,12 @@ export default function PublicHome({
             Find your place.
           </h1>
           <p className="max-w-2xl text-sm md:text-base text-white/70 tracking-wide mb-6">
-            Quiet luxury listings, curated for discretion and clarity.
+            A read-only gallery of fictional listings for the Aura open-source
+            demo.
           </p>
+          <div className="mb-6 border border-white/15 bg-black/35 px-3 py-1.5 text-[11px] uppercase tracking-[0.2em] text-white/65 backdrop-blur-md">
+            Synthetic data only
+          </div>
           <div className="w-full max-w-3xl border border-white/15 bg-black/35 backdrop-blur-md p-2 flex shadow-[0_30px_80px_rgba(0,0,0,0.55)]">
             <input
               type="text"
@@ -180,7 +130,7 @@ export default function PublicHome({
                     handleLike(listing);
                   }}
                   className="absolute top-3 right-3 p-2 border border-white/20 bg-black/30 backdrop-blur-md hover:bg-black/40 hover:border-white/35 text-white transition-colors"
-                  aria-label="Save listing"
+                  aria-label={`View access details for ${listing.address}`}
                 >
                   <HeartIcon className="w-5 h-5" />
                 </button>
@@ -214,82 +164,44 @@ export default function PublicHome({
         </div>
       </div>
 
-      {/* Lead Capture Modal */}
+      {/* Listing access modal */}
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-fade-in">
           <div className="bg-[#0B0B0C] w-full max-w-md p-8 relative border border-white/12 shadow-[0_40px_120px_rgba(0,0,0,0.7)] transition-all duration-500">
-            {!isGenerating && (
-              <button
-                type="button"
-                onClick={() => setShowModal(false)}
-                className="absolute top-4 right-4 text-white/60 hover:text-white transition-colors"
-                aria-label="Close"
-              >
-                <XIcon className="w-6 h-6" />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setShowModal(false)}
+              className="absolute top-4 right-4 text-white/60 hover:text-white transition-colors"
+              aria-label="Close"
+            >
+              <XIcon className="w-6 h-6" />
+            </button>
 
-            {isGenerating ? (
-              <div className="py-4">
-                <AgentActivityLoader />
+            <div className="text-center mb-8">
+              <div className="w-12 h-12 border border-white/15 text-white flex items-center justify-center mx-auto mb-4">
+                <HeartIcon className="w-6 h-6" />
               </div>
-            ) : (
-              <>
-                <div className="text-center mb-8">
-                  <div className="w-12 h-12 border border-white/15 text-white flex items-center justify-center mx-auto mb-4">
-                    <HeartIcon className="w-6 h-6" />
-                  </div>
-                  <h3 className="text-2xl font-serif font-medium mb-2">
-                    Unlock Full Details
-                  </h3>
-                  <p className="text-white/60">
-                    Enter your email to save this home and get a comprehensive
-                    Comparative Market Analysis (CMA).
-                  </p>
-                  {alreadyHeardFromYou && (
-                    <p className="text-xs text-white/70 mt-4">
-                      We already heard from you — we’ll reach out shortly.
-                    </p>
-                  )}
-                  {submitMessage && (
-                    <p className="text-xs text-white/70 mt-4">
-                      {submitMessage}
-                    </p>
-                  )}
-                </div>
+              <div className="text-[11px] uppercase tracking-[0.2em] text-white/45 mb-3">
+                Synthetic listing
+              </div>
+              <h3 className="text-2xl font-serif font-medium mb-2">
+                {selectedListing?.address ?? "Demo listing"}
+              </h3>
+              <p className="text-white/60">
+                This public gallery is read-only. Authenticated operators can
+                create and manage synthetic demo records from their workspace.
+              </p>
+            </div>
 
-                <form onSubmit={handleSubmit} className="space-y-4">
-                  <div>
-                    <label
-                      htmlFor="email-input"
-                      className="block text-xs font-medium text-white/60 mb-2 tracking-[0.2em] uppercase"
-                    >
-                      Email Address
-                    </label>
-                    <input
-                      id="email-input"
-                      type="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="you@example.com"
-                      className="w-full px-4 py-3 border border-white/12 bg-black/30 text-white outline-none placeholder-white/40 focus:border-white/25 transition-colors"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={isGenerating}
-                    className="w-full bg-white text-black hover:bg-white/90 font-medium py-3 transition-colors flex items-center justify-center gap-2 tracking-wide"
-                  >
-                    See Full Details
-                  </button>
-                </form>
-                <p className="text-xs text-center text-white/45 mt-6">
-                  By continuing, you agree to Aura's Terms of Service and
-                  Privacy Policy.
-                </p>
-              </>
-            )}
+            <Link
+              href="/login"
+              className="w-full bg-white text-black hover:bg-white/90 font-medium py-3 transition-colors flex items-center justify-center gap-2 tracking-wide"
+            >
+              Sign in to operator workspace
+            </Link>
+            <p className="text-xs text-center text-white/45 mt-6">
+              No personal information is collected from this page.
+            </p>
           </div>
         </div>
       )}

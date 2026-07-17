@@ -15,6 +15,20 @@
       "when": 1765590000000,
       "tag": "0001_magic_enrichment",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1784317200000,
+      "tag": "0002_operation_controls",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1784317260000,
+      "tag": "0003_security_foundation",
+      "breakpoints": true
     }
   ]
 }

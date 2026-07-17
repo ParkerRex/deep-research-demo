@@ -1,18 +1,19 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   applyEnrichmentDraftSelection,
   discardEnrichmentDraft,
 } from "@/actions/enrichment";
+import { IDENTITY_OR_QUALIFICATION_PATHS } from "@/lib/enrichment";
 import type { Buyer, Thread } from "@/types";
 
 type Decision =
   | { kind: "pending" }
+  | { kind: "confirming" }
   | { kind: "accepted" }
-  | { kind: "denied" }
-  | { kind: "edited"; value: string };
+  | { kind: "denied" };
 
 function safeParseJsonString(raw: string) {
   try {
@@ -84,6 +85,23 @@ function humanField(path: string) {
   return "Suggested change";
 }
 
+function safeCitationUrl(raw: string | undefined) {
+  if (!raw || raw.length > 2_048) return null;
+  try {
+    const parsed = new URL(raw);
+    if (
+      (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+      parsed.username ||
+      parsed.password
+    ) {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 export function EnrichmentView(props: {
   lead: Buyer;
   thread: Thread;
@@ -98,117 +116,74 @@ export function EnrichmentView(props: {
   const [isApplying, setIsApplying] = useState(false);
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
 
-  const streamRef = useRef<{
-    es: EventSource;
-    onProgress: (e: Event) => void;
-    onFinal: (e: Event) => void;
-    onError: (e: Event) => void;
-  } | null>(null);
-
-  const cleanupStream = useCallback(() => {
-    const current = streamRef.current;
-    if (!current) return;
-    try {
-      current.es.removeEventListener("progress", current.onProgress);
-      current.es.removeEventListener("final_proposal", current.onFinal);
-      current.es.removeEventListener("error", current.onError);
-      current.es.close();
-    } catch {
-      // ignore
-    } finally {
-      streamRef.current = null;
-    }
-  }, []);
-
-  const shouldConnectToStream = enrichmentStatus !== "applied" && !draft;
+  const startedLeadRef = useRef<string | null>(null);
+  const shouldStartEnrichment =
+    (enrichmentStatus === "idle" || enrichmentStatus === "error") && !draft;
 
   useEffect(() => {
-    if (!shouldConnectToStream) return;
-    if (streamRef.current) return;
-
+    if (!shouldStartEnrichment || startedLeadRef.current === leadId) return;
+    startedLeadRef.current = leadId;
     setError(null);
-    cleanupStream();
-
-    const es = new EventSource(`/api/enrichment/stream?leadId=${leadId}`);
-
-    const onProgress = (e: Event) => {
+    let cancelled = false;
+    const start = async () => {
       try {
-        const data = JSON.parse((e as MessageEvent).data);
-        const line = typeof data?.line === "string" ? data.line : null;
-        if (!line) return;
-        props.onAppendMessage({ role: "system", text: line });
+        const response = await fetch("/api/enrichment/stream", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ leadId, requestId: crypto.randomUUID() }),
+        });
+        if (!response.ok) throw new Error("Enrichment unavailable");
+        if (!cancelled) {
+          props.onAppendMessage({
+            role: "system",
+            text: "Profile updates are ready for review.",
+          });
+          router.refresh();
+        }
       } catch {
-        // ignore
+        if (!cancelled) {
+          setError("Enrichment is unavailable. Please try again later.");
+        }
       }
     };
-
-    const onFinal = () => {
-      router.refresh();
-      cleanupStream();
+    void start();
+    return () => {
+      cancelled = true;
     };
-
-    const onError = (e: Event) => {
-      try {
-        const data = JSON.parse((e as MessageEvent).data);
-        setError(
-          typeof data?.message === "string"
-            ? data.message
-            : "Enrichment stream disconnected.",
-        );
-      } catch {
-        setError("Enrichment stream disconnected.");
-      }
-      cleanupStream();
-    };
-
-    es.addEventListener("progress", onProgress);
-    es.addEventListener("final_proposal", onFinal);
-    es.addEventListener("error", onError);
-
-    streamRef.current = { es, onProgress, onFinal, onError };
-
-    return () => cleanupStream();
-  }, [
-    shouldConnectToStream,
-    cleanupStream,
-    leadId,
-    props.onAppendMessage,
-    router,
-  ]);
+  }, [shouldStartEnrichment, leadId, props.onAppendMessage, router]);
 
   const proposed = draft?.proposedChanges ?? [];
   const citationMap = draft?.citationMap ?? {};
 
-  const selected = useMemo(() => {
+  const selectedPaths = useMemo(() => {
     return proposed
-      .map((c) => {
-        const decision = decisions[c.path] ?? { kind: "pending" as const };
-        if (decision.kind === "denied" || decision.kind === "pending")
-          return null;
-        const value = decision.kind === "edited" ? decision.value : c.newValue;
-        return { path: c.path, value };
-      })
-      .filter(Boolean) as Array<{ path: string; value: string }>;
+      .filter((change) => decisions[change.path]?.kind === "accepted")
+      .map((change) => change.path);
   }, [decisions, proposed]);
+  const confirmedIdentityPaths = useMemo(
+    () =>
+      selectedPaths.filter((path) => IDENTITY_OR_QUALIFICATION_PATHS.has(path)),
+    [selectedPaths],
+  );
 
   const accept = (path: string) => {
-    setDecisions((d) => ({ ...d, [path]: { kind: "accepted" } }));
+    setDecisions((current) => {
+      const existing = current[path]?.kind ?? "pending";
+      const kind =
+        IDENTITY_OR_QUALIFICATION_PATHS.has(path) && existing !== "confirming"
+          ? "confirming"
+          : "accepted";
+      return { ...current, [path]: { kind } };
+    });
   };
   const deny = (path: string) => {
     setDecisions((d) => ({ ...d, [path]: { kind: "denied" } }));
   };
-  const beginEdit = (path: string, startingValue: string) => {
-    setDecisions((d) => ({
-      ...d,
-      [path]: { kind: "edited", value: startingValue },
-    }));
-  };
-
   return (
     <div className="space-y-4">
       <div className="text-xs text-neutral-500 leading-relaxed">
-        I’m going to suggest profile updates from the dossier. You can accept,
-        deny, or tweak each one before applying.
+        I’m going to suggest profile updates from the dossier. You can accept or
+        deny each server-stored suggestion before applying it.
       </div>
 
       {error ? (
@@ -236,8 +211,7 @@ export function EnrichmentView(props: {
               const decision = decisions[c.path] ?? {
                 kind: "pending" as const,
               };
-              const editedValue =
-                decision.kind === "edited" ? decision.value : c.newValue;
+              const isSensitive = IDENTITY_OR_QUALIFICATION_PATHS.has(c.path);
 
               return (
                 <div
@@ -267,28 +241,14 @@ export function EnrichmentView(props: {
                     </div>
                     <div className="text-[11px] text-neutral-200 whitespace-pre-wrap">
                       <span className="text-neutral-600">Suggested:</span>{" "}
-                      {displayValue(editedValue)}
+                      {displayValue(c.newValue)}
                     </div>
                   </div>
 
-                  {decision.kind === "edited" ? (
-                    <div className="space-y-2">
-                      <div className="text-[10px] uppercase tracking-widest text-neutral-600">
-                        Edit suggestion
-                      </div>
-                      <textarea
-                        value={decision.value}
-                        onChange={(e) =>
-                          setDecisions((d) => ({
-                            ...d,
-                            [c.path]: { kind: "edited", value: e.target.value },
-                          }))
-                        }
-                        className="w-full min-h-[84px] text-xs bg-black/30 border border-neutral-800 p-2 rounded-sm text-neutral-200 font-mono"
-                      />
-                      <div className="text-[10px] text-neutral-600">
-                        Tip: you can paste plain text or JSON.
-                      </div>
+                  {isSensitive ? (
+                    <div className="text-[11px] border border-amber-900/50 bg-amber-950/20 p-2 text-amber-200">
+                      Identity or qualification change. Review the evidence and
+                      confirm twice before applying.
                     </div>
                   ) : null}
 
@@ -296,7 +256,9 @@ export function EnrichmentView(props: {
                     <div className="text-[11px] text-neutral-500">
                       Sources:{" "}
                       {c.evidenceCites.map((n, i) => {
-                        const href = citationMap[String(n)]?.url;
+                        const href = safeCitationUrl(
+                          citationMap[String(n)]?.url,
+                        );
                         const title =
                           citationMap[String(n)]?.title ?? `Source ${n}`;
                         return (
@@ -308,10 +270,12 @@ export function EnrichmentView(props: {
                                 rel="noopener noreferrer"
                                 className="underline underline-offset-2 hover:text-white"
                               >
-                                [{n}] {title}
+                                [{n}] {title} (unverified)
                               </a>
                             ) : (
-                              <span className="font-mono">[{n}]</span>
+                              <span className="font-mono">
+                                [{n}] Unverified source
+                              </span>
                             )}
                             {i < c.evidenceCites.length - 1 ? ", " : ""}
                           </span>
@@ -331,7 +295,7 @@ export function EnrichmentView(props: {
                           : "border-neutral-800 text-neutral-300 hover:text-white hover:border-neutral-600"
                       }`}
                     >
-                      Accept
+                      {decision.kind === "confirming" ? "Confirm" : "Accept"}
                     </button>
                     <button
                       type="button"
@@ -344,14 +308,6 @@ export function EnrichmentView(props: {
                       }`}
                     >
                       Deny
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => beginEdit(c.path, c.newValue)}
-                      data-testid={`enrichment-edit:${c.path}`}
-                      className="px-3 py-1.5 text-[11px] rounded-sm border border-neutral-800 text-neutral-300 hover:text-white hover:border-neutral-600 transition-colors"
-                    >
-                      Edit
                     </button>
                     <div className="ml-auto text-[10px] text-neutral-600 uppercase tracking-widest">
                       {decision.kind === "pending"
@@ -374,14 +330,25 @@ export function EnrichmentView(props: {
                 setIsApplying(true);
                 setError(null);
                 try {
-                  await discardEnrichmentDraft(leadId, draft.draftId);
+                  const result = await discardEnrichmentDraft(
+                    leadId,
+                    draft.draftId,
+                  );
+                  if (!result.ok) {
+                    setError(
+                      "Enrichment is unavailable. Please try again later.",
+                    );
+                    return;
+                  }
                   props.onAppendMessage({
                     role: "system",
                     text: "Discarded the suggested profile updates.",
                   });
                   router.refresh();
-                } catch (err) {
-                  setError(err instanceof Error ? err.message : String(err));
+                } catch {
+                  setError(
+                    "Enrichment is unavailable. Please try again later.",
+                  );
                 } finally {
                   setIsApplying(false);
                 }
@@ -393,26 +360,35 @@ export function EnrichmentView(props: {
 
             <button
               type="button"
-              disabled={!draft || isApplying || selected.length === 0}
+              disabled={!draft || isApplying || selectedPaths.length === 0}
               data-testid="enrichment-apply-selected"
               onClick={async () => {
                 if (!draft) return;
-                if (selected.length === 0) return;
+                if (selectedPaths.length === 0) return;
                 setIsApplying(true);
                 setError(null);
                 try {
-                  await applyEnrichmentDraftSelection(
+                  const result = await applyEnrichmentDraftSelection(
                     leadId,
                     draft.draftId,
-                    selected,
+                    selectedPaths,
+                    confirmedIdentityPaths,
                   );
+                  if (!result.ok) {
+                    setError(
+                      "Enrichment is unavailable. Please try again later.",
+                    );
+                    return;
+                  }
                   props.onAppendMessage({
                     role: "system",
-                    text: `Applied ${selected.length} profile update${selected.length === 1 ? "" : "s"}.`,
+                    text: `Applied ${selectedPaths.length} profile update${selectedPaths.length === 1 ? "" : "s"}.`,
                   });
                   router.refresh();
-                } catch (err) {
-                  setError(err instanceof Error ? err.message : String(err));
+                } catch {
+                  setError(
+                    "Enrichment is unavailable. Please try again later.",
+                  );
                 } finally {
                   setIsApplying(false);
                 }

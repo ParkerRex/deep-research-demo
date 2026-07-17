@@ -1,56 +1,60 @@
 import { expect, test } from "@playwright/test";
+import { loginAsSyntheticAdmin } from "./auth";
+import { testOperationsHeaders } from "./test-policy";
 
 test.describe("Copilot enrichment suggestions", () => {
-  test("accept/deny/edit flows apply only selected updates", async ({
+  test("confirmed accept and deny flows apply only server proposals", async ({
     page,
   }) => {
-    const email = `enrich-${Date.now()}@example.com`;
-    const firstName = `E2E${Date.now()}`;
-    const lastName = "Enrichment";
+    let buyerId: string | null = null;
 
     try {
+      await loginAsSyntheticAdmin(page);
       const seeded = await page.request.post("/api/test/seed-enrichment", {
-        data: { email, firstName, lastName },
+        headers: testOperationsHeaders,
       });
       expect(seeded.ok()).toBeTruthy();
+      const fixture = (await seeded.json()) as {
+        id: string;
+        email: string;
+        firstName: string;
+        lastName: string;
+      };
+      buyerId = fixture.id;
 
-      await page.goto("/dashboard");
-
-      // Ensure we’re on the right lead (even if other tests create leads in parallel).
-      await page
-        .getByRole("heading", { level: 3, name: `${firstName} ${lastName}` })
-        .click();
-      await expect(page.getByTitle(email)).toBeVisible();
+      await page.goto(`/dashboard?leadId=${fixture.id}`);
+      await expect(page.getByTitle(fixture.email)).toBeVisible();
 
       // Open the enrichment thread in Copilot.
       await page.getByRole("button", { name: "Profile updates" }).click();
       await expect(page.getByTestId("enrichment-apply-selected")).toBeVisible();
 
-      // Accept first-name change.
+      // Identity changes require a second explicit confirmation.
+      await page.getByTestId("enrichment-accept:firstName").click();
+      await expect(page.getByTestId("enrichment-accept:firstName")).toHaveText(
+        "Confirm",
+      );
       await page.getByTestId("enrichment-accept:firstName").click();
 
-      // Edit net worth change to a custom value (plain text is supported).
+      // Accept the exact net-worth value stored in the server draft.
       await page
-        .getByTestId("enrichment-edit:assets.estimatedNetWorth")
+        .getByTestId("enrichment-accept:assets.estimatedNetWorth")
         .click();
-      await page
-        .getByTestId("enrichment-suggestion")
-        .filter({ has: page.getByText("Estimated net worth", { exact: true }) })
-        .locator("textarea")
-        .fill("$99M");
 
       // Deny the compliment update.
       await page.getByTestId("enrichment-deny:strategy.compliment").click();
 
-      // Apply only accepted/edited suggestions.
+      // Apply only accepted suggestions.
       await page.getByTestId("enrichment-apply-selected").click();
+      await expect(page.getByText("Applied 2 profile updates.")).toBeVisible();
+      await page.reload();
 
       // Verify applied updates show up in the main dashboard.
       await expect(
         page.getByRole("banner").getByRole("heading", { level: 2 }),
       ).toContainText("Alex");
       await expect(
-        page.getByRole("main").getByText("$99M", { exact: true }),
+        page.getByRole("main").getByText("$2M", { exact: true }),
       ).toBeVisible();
 
       // Verify denied update did NOT apply.
@@ -63,7 +67,13 @@ test.describe("Copilot enrichment suggestions", () => {
           .locator("text=NEW compliment (should NOT apply)"),
       ).toHaveCount(0);
     } finally {
-      await page.request.post("/api/test/cleanup-buyer", { data: { email } });
+      if (buyerId) {
+        const cleanup = await page.request.post("/api/test/cleanup-buyer", {
+          data: { buyerId },
+          headers: testOperationsHeaders,
+        });
+        expect(cleanup.ok()).toBeTruthy();
+      }
     }
   });
 });

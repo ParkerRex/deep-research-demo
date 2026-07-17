@@ -1,17 +1,16 @@
 export const siteConfig = {
   name: "Deep Research Demo",
   description:
-    "An intelligent real estate agent dashboard powered by deep research capabilities. Automate lead generation and analysis with ease.",
-  url: "https://deep-research-demo.com", // Placeholder URL
-  ogImage: "https://deep-research-demo.com/og.jpg", // Placeholder image
+    "A synthetic-data demonstration of an AI-assisted real estate workflow.",
+  url: "https://deep-research-demo.example.com",
+  ogImage: "https://deep-research-demo.example.com/og.jpg",
   links: {
-    twitter: "https://twitter.com/deepresearchdemo",
     github: "https://github.com/parkerrex/deep-research-demo",
   },
   authors: [
     {
-      name: "Deep Research Team",
-      url: "https://deep-research-demo.com",
+      name: "Open source contributors",
+      url: "https://github.com/parkerrex/deep-research-demo/graphs/contributors",
     },
   ],
   keywords: [

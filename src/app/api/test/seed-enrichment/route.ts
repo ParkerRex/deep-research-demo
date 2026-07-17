@@ -1,29 +1,38 @@
+import { isAuthorizedSyntheticTestRequest } from "@/config/env";
 import { db } from "@/db";
 import { ensureDbSchema } from "@/db/ensure";
 import { buyers, messages, threads } from "@/db/schema";
+import {
+  type Actor,
+  AuthenticationRequiredError,
+  InsufficientRoleError,
+  requireActor,
+} from "@/lib/security/auth";
+import { createSyntheticIdentity } from "@/lib/synthetic-data";
 
 export const runtime = "nodejs";
 
 export async function POST(req: Request) {
-  if (process.env.NODE_ENV === "production") {
+  if (!isAuthorizedSyntheticTestRequest(req)) {
     return new Response("Not found", { status: 404 });
   }
 
+  let actor: Actor;
+  try {
+    actor = await requireActor("admin");
+  } catch (error) {
+    if (
+      error instanceof AuthenticationRequiredError ||
+      error instanceof InsufficientRoleError
+    ) {
+      return new Response("Not found", { status: 404 });
+    }
+    throw error;
+  }
   await ensureDbSchema();
 
-  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-  const email =
-    typeof body.email === "string" && body.email.trim()
-      ? body.email.trim()
-      : `enrich-${Date.now()}@example.com`;
-  const firstName =
-    typeof body.firstName === "string" && body.firstName.trim()
-      ? body.firstName.trim()
-      : `E2E${Date.now()}`;
-  const lastName =
-    typeof body.lastName === "string" && body.lastName.trim()
-      ? body.lastName.trim()
-      : "Enrichment";
+  const { email, firstName, lastName } =
+    createSyntheticIdentity("enrichment-e2e");
 
   const enrichmentDraft = {
     draftId: `draft-${Date.now()}`,
@@ -61,6 +70,8 @@ export async function POST(req: Request) {
     .insert(buyers)
     .values({
       email,
+      workspaceId: actor.workspaceId,
+      ownerUserId: actor.userId,
       status: "qualified",
       intent: "buy",
       firstName,
@@ -98,7 +109,7 @@ export async function POST(req: Request) {
     threadId: researchThread.id,
     role: "model",
     content:
-      "## Deep Research Report (test)\n\nThis is a deterministic test dossier.",
+      "## Synthetic Test Report\n\nThis deterministic fixture does not describe a real person.",
   });
 
   const [enrichmentThread] = await db
@@ -113,7 +124,7 @@ export async function POST(req: Request) {
   await db.insert(messages).values({
     threadId: enrichmentThread.id,
     role: "system",
-    content: "Ready to review suggested profile updates.",
+    content: "Ready to review synthetic profile updates.",
   });
 
   return Response.json({ ok: true, email, firstName, lastName, id: buyer.id });

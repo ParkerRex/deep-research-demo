@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, or } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { ensureDbSchema } from "@/db/ensure";
@@ -12,12 +12,14 @@ import {
   threads,
   timelineEvents,
 } from "@/db/schema";
+import { validateAndSelectEnrichmentChanges } from "@/lib/enrichment";
+import { requireActor } from "@/lib/security/auth";
+import { requireBuyerAccess } from "@/lib/security/authorization";
 
 type UnknownRecord = Record<string, unknown>;
 
 function asRecord(value: unknown): UnknownRecord | null {
-  if (!value || typeof value !== "object") return null;
-  if (Array.isArray(value)) return null;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   return value as UnknownRecord;
 }
 
@@ -42,7 +44,8 @@ function asBuyingPower(value: unknown) {
 }
 
 function asStringArray(value: unknown) {
-  return Array.isArray(value) && value.every((v) => typeof v === "string")
+  if (!Array.isArray(value)) return undefined;
+  return value.every((item) => typeof item === "string")
     ? (value as string[])
     : undefined;
 }
@@ -50,118 +53,36 @@ function asStringArray(value: unknown) {
 function asKids(value: unknown) {
   if (!Array.isArray(value)) return [];
   return value
-    .map((k) => {
-      const kid = asRecord(k);
+    .map((item) => {
+      const kid = asRecord(item);
       if (!kid) return null;
       return {
         name: asString(kid.name),
-        age: typeof kid.age === "number" ? (kid.age as number) : undefined,
+        age: typeof kid.age === "number" ? kid.age : undefined,
         notes: asString(kid.notes),
       };
     })
-    .filter(Boolean) as Array<{ name?: string; age?: number; notes?: string }>;
+    .filter((item): item is NonNullable<typeof item> => item !== null);
 }
 
 function asProperties(value: unknown) {
   if (!Array.isArray(value)) return [];
   return value
-    .map((p) => {
-      const prop = asRecord(p);
-      if (!prop) return null;
-      const address = asString(prop.address);
-      if (!address) return null;
+    .map((item) => {
+      const property = asRecord(item);
+      const address = asString(property?.address);
+      if (!property || !address) return null;
       return {
         address,
-        estimatedValue: asString(prop.estimatedValue),
-        type: asString(prop.type),
+        estimatedValue: asString(property.estimatedValue),
+        type: asString(property.type),
       };
     })
-    .filter(Boolean) as Array<{
-    address: string;
-    estimatedValue?: string;
-    type?: string;
-  }>;
+    .filter((item): item is NonNullable<typeof item> => item !== null);
 }
 
-function parsePathTokens(path: string): Array<string | number> {
-  const tokens: Array<string | number> = [];
-  let i = 0;
-  while (i < path.length) {
-    const ch = path[i];
-    if (ch === ".") {
-      i += 1;
-      continue;
-    }
-    if (ch === "[") {
-      const closeIdx = path.indexOf("]", i);
-      if (closeIdx === -1) break;
-      const raw = path.slice(i + 1, closeIdx).trim();
-      const n = Number(raw);
-      if (Number.isFinite(n)) tokens.push(n);
-      i = closeIdx + 1;
-      continue;
-    }
-    let j = i;
-    while (j < path.length && path[j] !== "." && path[j] !== "[") j += 1;
-    const key = path.slice(i, j);
-    if (key) tokens.push(key);
-    i = j;
-  }
-  return tokens;
-}
-
-function setAtPath(
-  root: Record<string, unknown>,
-  path: string,
-  value: unknown,
-) {
-  const tokens = parsePathTokens(path);
-  if (tokens.length === 0) return;
-
-  let cur: unknown = root;
-  for (let i = 0; i < tokens.length; i += 1) {
-    const t = tokens[i];
-    const isLast = i === tokens.length - 1;
-    const next = tokens[i + 1];
-
-    if (typeof t === "string") {
-      const obj = asRecord(cur);
-      if (!obj) return;
-      if (isLast) {
-        obj[t] = value;
-        return;
-      }
-      if (!(t in obj)) {
-        obj[t] = typeof next === "number" ? [] : {};
-      }
-      cur = obj[t];
-      continue;
-    }
-
-    // number index
-    if (!Array.isArray(cur)) return;
-    const idx = t;
-    if (isLast) {
-      cur[idx] = value;
-      return;
-    }
-    if (cur[idx] === undefined) {
-      cur[idx] = typeof next === "number" ? [] : {};
-    }
-    cur = cur[idx];
-  }
-}
-
-function parseValueString(raw: string) {
-  try {
-    return JSON.parse(raw) as unknown;
-  } catch {
-    return raw;
-  }
-}
-
-async function ensureEnrichmentThread(leadId: string) {
-  const existing = await db.query.threads.findFirst({
+async function findEnrichmentThread(leadId: string) {
+  return db.query.threads.findFirst({
     where: and(
       eq(threads.buyerId, leadId),
       or(
@@ -170,201 +91,66 @@ async function ensureEnrichmentThread(leadId: string) {
       ),
     ),
   });
-  if (existing) return existing;
-
-  const [created] = await (async () => {
-    try {
-      return await db
-        .insert(threads)
-        .values({
-          buyerId: leadId,
-          title: "Profile Enrichment",
-          type: "enrichment",
-        })
-        .returning();
-    } catch {
-      // Back-compat: some DBs may not have the enum value yet.
-      return await db
-        .insert(threads)
-        .values({
-          buyerId: leadId,
-          title: "Profile Enrichment",
-          type: "chat",
-        })
-        .returning();
-    }
-  })();
-
-  return created;
 }
 
-export async function applyEnrichmentDraft(leadId: string, draftId: string) {
-  await ensureDbSchema();
-  const buyer = await db.query.buyers.findFirst({
-    where: eq(buyers.id, leadId),
-  });
-  if (!buyer) return { ok: false, status: "missing_buyer" as const };
-
-  const draft = buyer.enrichmentDraft;
-  if (!draft || draft.draftId !== draftId) {
-    return { ok: false, status: "missing_draft" as const };
-  }
-
-  const extracted = asRecord(draft.extractedFields) ?? {};
-
-  const nextFirstName = asString(extracted.firstName);
-  const nextLastName = asString(extracted.lastName);
-  const nextIntent = asIntent(extracted.intent);
-  const nextMarriageStatus = asBoolean(extracted.marriageStatus);
-  const nextSpouseName = asString(extracted.spouseName);
-  const nextPlaceOfWork = asString(extracted.placeOfWork);
-  const nextJobTitle = asString(extracted.jobTitle);
-
-  const extractedAssets = asRecord(extracted.assets) ?? {};
-  const nextAssets = {
-    estimatedNetWorth:
-      asString(extractedAssets.estimatedNetWorth) ??
-      buyer.assets?.estimatedNetWorth ??
-      "Unknown",
-    buyingPower:
-      asBuyingPower(extractedAssets.buyingPower) ??
-      buyer.assets?.buyingPower ??
-      "Medium",
-    vehicles:
-      asStringArray(extractedAssets.vehicles) ?? buyer.assets?.vehicles ?? [],
-  };
-
-  const extractedStrategy = asRecord(extracted.strategy) ?? {};
-  const nextStrategy = {
-    compliment:
-      asString(extractedStrategy.compliment) ??
-      buyer.strategy?.compliment ??
-      "",
-    commonGround:
-      asString(extractedStrategy.commonGround) ??
-      buyer.strategy?.commonGround ??
-      "",
-    suggestedApproach:
-      asString(extractedStrategy.suggestedApproach) ??
-      buyer.strategy?.suggestedApproach ??
-      "",
-  };
-
-  const extractedSocial = asRecord(extracted.socialInfo) ?? {};
-  const nextSocialInfo = {
-    handle: asString(extractedSocial.handle) ?? buyer.socialInfo?.handle,
-    recentLocation:
-      asString(extractedSocial.recentLocation) ??
-      buyer.socialInfo?.recentLocation,
-  };
-
-  const hasKids = Array.isArray(extracted.kids);
-  const hasProps = Array.isArray(extracted.currentProperties);
-  const kids = hasKids ? asKids(extracted.kids) : null;
-  const props = hasProps ? asProperties(extracted.currentProperties) : null;
-
-  await db
-    .update(buyers)
-    .set({
-      firstName: nextFirstName ?? buyer.firstName,
-      lastName: nextLastName ?? buyer.lastName,
-      intent: nextIntent ?? buyer.intent,
-      marriageStatus: nextMarriageStatus ?? buyer.marriageStatus ?? false,
-      spouseName: nextSpouseName ?? buyer.spouseName,
-      placeOfWork: nextPlaceOfWork ?? buyer.placeOfWork ?? "",
-      jobTitle: nextJobTitle ?? buyer.jobTitle,
-      assets: nextAssets,
-      strategy: nextStrategy,
-      socialInfo: nextSocialInfo,
-      enrichmentStatus: "applied",
-      enrichmentDraft: { ...draft, status: "applied" },
-      enrichmentAppliedAt: new Date(),
-      updatedAt: new Date(),
-    })
-    .where(eq(buyers.id, leadId));
-
-  // Replace related tables only if they were explicitly extracted.
-  if (props) {
-    await db.delete(buyerProperties).where(eq(buyerProperties.buyerId, leadId));
-    if (props.length > 0) {
-      await db.insert(buyerProperties).values(
-        props.map((p) => ({
-          buyerId: leadId,
-          address: p.address,
-          estimatedValue: p.estimatedValue,
-          type: p.type,
-        })),
-      );
-    }
-  }
-
-  if (kids) {
-    await db.delete(familyMembers).where(eq(familyMembers.buyerId, leadId));
-    if (kids.length > 0) {
-      await db.insert(familyMembers).values(
-        kids.map((k) => ({
-          buyerId: leadId,
-          relation: "child",
-          name: k.name,
-          age: typeof k.age === "number" ? Math.floor(k.age) : undefined,
-          notes: k.notes,
-        })),
-      );
-    }
-  }
-
-  // Social posts are not extracted right now (we keep them from Deep Research if already present).
-
-  await db.insert(timelineEvents).values({
-    buyerId: leadId,
-    type: "research",
-    description: "Profile enriched from dossier",
-  });
-
-  const thread = await ensureEnrichmentThread(leadId);
-  await db.insert(messages).values({
-    threadId: thread.id,
-    role: "system",
-    content: "Applied enrichment changes to the lead record.",
-  });
-
-  revalidatePath("/dashboard");
-  return { ok: true, status: "applied" as const };
+function notAvailable() {
+  return { ok: false, status: "not_available" as const };
 }
 
 export async function applyEnrichmentDraftSelection(
   leadId: string,
   draftId: string,
-  selected: Array<{ path: string; value: string }>,
+  selectedPaths: string[],
+  confirmedIdentityPaths: string[],
 ) {
+  const actor = await requireActor("agent");
   await ensureDbSchema();
-  const buyer = await db.query.buyers.findFirst({
-    where: eq(buyers.id, leadId),
+  if (
+    typeof leadId !== "string" ||
+    leadId.length > 128 ||
+    typeof draftId !== "string" ||
+    draftId.length > 128 ||
+    !Array.isArray(selectedPaths) ||
+    !Array.isArray(confirmedIdentityPaths)
+  ) {
+    return notAvailable();
+  }
+  const buyer = await requireBuyerAccess({
+    actor,
+    buyerId: leadId,
+    permission: "mutate",
   });
-  if (!buyer) return { ok: false, status: "missing_buyer" as const };
-
   const draft = buyer.enrichmentDraft;
-  if (!draft || draft.draftId !== draftId) {
-    return { ok: false, status: "missing_draft" as const };
+  if (
+    buyer.enrichmentStatus !== "needs_confirmation" ||
+    !draft ||
+    draft.status !== "needs_confirmation" ||
+    draft.draftId !== draftId
+  ) {
+    return notAvailable();
   }
 
-  const extractedSelected: Record<string, unknown> = {};
-  for (const item of selected) {
-    if (!item?.path) continue;
-    setAtPath(extractedSelected, item.path, parseValueString(item.value));
+  let selection: ReturnType<typeof validateAndSelectEnrichmentChanges>;
+  try {
+    selection = validateAndSelectEnrichmentChanges({
+      proposedChanges: draft.proposedChanges,
+      selectedPaths,
+      confirmedIdentityPaths,
+    });
+  } catch {
+    return notAvailable();
   }
 
-  const extracted = asRecord(extractedSelected) ?? {};
-
-  const nextFirstName = asString(extracted.firstName);
-  const nextLastName = asString(extracted.lastName);
-  const nextIntent = asIntent(extracted.intent);
-  const nextMarriageStatus = asBoolean(extracted.marriageStatus);
-  const nextSpouseName = asString(extracted.spouseName);
-  const nextPlaceOfWork = asString(extracted.placeOfWork);
-  const nextJobTitle = asString(extracted.jobTitle);
-
+  const extracted = selection.extracted;
   const extractedAssets = asRecord(extracted.assets) ?? {};
+  const selectedVehicles = asStringArray(extractedAssets.vehicles);
+  const currentVehicles = buyer.assets?.vehicles ?? [];
+  const nextVehicles = selectedVehicles
+    ? Array.from(
+        { length: Math.max(currentVehicles.length, selectedVehicles.length) },
+        (_, index) => selectedVehicles[index] ?? currentVehicles[index],
+      ).filter((item): item is string => typeof item === "string")
+    : currentVehicles;
   const nextAssets = {
     estimatedNetWorth:
       asString(extractedAssets.estimatedNetWorth) ??
@@ -374,10 +160,8 @@ export async function applyEnrichmentDraftSelection(
       asBuyingPower(extractedAssets.buyingPower) ??
       buyer.assets?.buyingPower ??
       "Medium",
-    vehicles:
-      asStringArray(extractedAssets.vehicles) ?? buyer.assets?.vehicles ?? [],
+    vehicles: nextVehicles,
   };
-
   const extractedStrategy = asRecord(extracted.strategy) ?? {};
   const nextStrategy = {
     compliment:
@@ -393,7 +177,6 @@ export async function applyEnrichmentDraftSelection(
       buyer.strategy?.suggestedApproach ??
       "",
   };
-
   const extractedSocial = asRecord(extracted.socialInfo) ?? {};
   const nextSocialInfo = {
     handle: asString(extractedSocial.handle) ?? buyer.socialInfo?.handle,
@@ -401,103 +184,130 @@ export async function applyEnrichmentDraftSelection(
       asString(extractedSocial.recentLocation) ??
       buyer.socialInfo?.recentLocation,
   };
-
   const hasKids = Array.isArray(extracted.kids);
-  const hasProps = Array.isArray(extracted.currentProperties);
-  const kids = hasKids ? asKids(extracted.kids) : null;
-  const props = hasProps ? asProperties(extracted.currentProperties) : null;
+  const hasProperties = Array.isArray(extracted.currentProperties);
+  const kids = hasKids ? asKids(extracted.kids) : [];
+  const properties = hasProperties
+    ? asProperties(extracted.currentProperties)
+    : [];
+  const thread = await findEnrichmentThread(leadId);
+  const appliedDraft = JSON.stringify({ ...draft, status: "applied" });
 
-  await db
-    .update(buyers)
-    .set({
-      firstName: nextFirstName ?? buyer.firstName,
-      lastName: nextLastName ?? buyer.lastName,
-      intent: nextIntent ?? buyer.intent,
-      marriageStatus: nextMarriageStatus ?? buyer.marriageStatus ?? false,
-      spouseName: nextSpouseName ?? buyer.spouseName,
-      placeOfWork: nextPlaceOfWork ?? buyer.placeOfWork ?? "",
-      jobTitle: nextJobTitle ?? buyer.jobTitle,
-      assets: nextAssets,
-      strategy: nextStrategy,
-      socialInfo: nextSocialInfo,
-      updatedAt: new Date(),
-    })
-    .where(eq(buyers.id, leadId));
+  const result = await db.execute<{ id: string }>(sql`
+WITH applied AS (
+  UPDATE ${buyers}
+  SET first_name = ${asString(extracted.firstName) ?? buyer.firstName},
+      last_name = ${asString(extracted.lastName) ?? buyer.lastName},
+      intent = ${asIntent(extracted.intent) ?? buyer.intent},
+      marriage_status = ${asBoolean(extracted.marriageStatus) ?? buyer.marriageStatus ?? false},
+      spouse_name = ${asString(extracted.spouseName) ?? buyer.spouseName},
+      place_of_work = ${asString(extracted.placeOfWork) ?? buyer.placeOfWork ?? ""},
+      job_title = ${asString(extracted.jobTitle) ?? buyer.jobTitle},
+      assets = ${JSON.stringify(nextAssets)}::jsonb,
+      strategy = ${JSON.stringify(nextStrategy)}::jsonb,
+      social_info = ${JSON.stringify(nextSocialInfo)}::jsonb,
+      enrichment_status = 'applied',
+      enrichment_draft = ${appliedDraft}::jsonb,
+      enrichment_applied_at = now(),
+      updated_at = now()
+  WHERE id = ${leadId}::uuid
+    AND workspace_id = ${actor.workspaceId}::uuid
+    AND (${actor.role === "admin"} OR owner_user_id = ${actor.userId}::uuid)
+    AND enrichment_status = 'needs_confirmation'
+    AND enrichment_draft->>'draftId' = ${draftId}
+  RETURNING id
+), deleted_properties AS (
+  DELETE FROM ${buyerProperties}
+  WHERE buyer_id IN (SELECT id FROM applied) AND ${hasProperties}
+), inserted_properties AS (
+  INSERT INTO ${buyerProperties} (buyer_id, address, estimated_value, type)
+  SELECT applied.id, property.address, property."estimatedValue", property.type
+  FROM applied
+  CROSS JOIN jsonb_to_recordset(${JSON.stringify(properties)}::jsonb)
+    AS property(address text, "estimatedValue" text, type text)
+  WHERE ${hasProperties}
+), deleted_kids AS (
+  DELETE FROM ${familyMembers}
+  WHERE buyer_id IN (SELECT id FROM applied)
+    AND relation = 'child'
+    AND ${hasKids}
+), inserted_kids AS (
+  INSERT INTO ${familyMembers} (buyer_id, relation, name, age, notes)
+  SELECT applied.id, 'child', kid.name, kid.age, kid.notes
+  FROM applied
+  CROSS JOIN jsonb_to_recordset(${JSON.stringify(kids)}::jsonb)
+    AS kid(name text, age integer, notes text)
+  WHERE ${hasKids}
+), timeline AS (
+  INSERT INTO ${timelineEvents} (buyer_id, type, description)
+  SELECT id, 'research', ${`Applied ${selection.selectedPaths.length} reviewed enrichment update${selection.selectedPaths.length === 1 ? "" : "s"}`}
+  FROM applied
+), audit_message AS (
+  INSERT INTO ${messages} (thread_id, role, content)
+  SELECT ${thread?.id ?? null}::uuid, 'system', ${`Applied ${selection.selectedPaths.length} reviewed profile update${selection.selectedPaths.length === 1 ? "" : "s"}.`}
+  FROM applied
+  WHERE ${thread?.id ?? null}::uuid IS NOT NULL
+)
+SELECT id FROM applied;
+`);
 
-  if (props) {
-    await db.delete(buyerProperties).where(eq(buyerProperties.buyerId, leadId));
-    if (props.length > 0) {
-      await db.insert(buyerProperties).values(
-        props.map((p) => ({
-          buyerId: leadId,
-          address: p.address,
-          estimatedValue: p.estimatedValue,
-          type: p.type,
-        })),
-      );
-    }
-  }
-
-  if (kids) {
-    await db.delete(familyMembers).where(eq(familyMembers.buyerId, leadId));
-    if (kids.length > 0) {
-      await db.insert(familyMembers).values(
-        kids.map((k) => ({
-          buyerId: leadId,
-          relation: "child",
-          name: k.name,
-          age: typeof k.age === "number" ? Math.floor(k.age) : undefined,
-          notes: k.notes,
-        })),
-      );
-    }
-  }
-
-  await db.insert(timelineEvents).values({
-    buyerId: leadId,
-    type: "research",
-    description: `Applied ${selected.length} enrichment update${selected.length === 1 ? "" : "s"}`,
-  });
-
-  const thread = await ensureEnrichmentThread(leadId);
-  await db.insert(messages).values({
-    threadId: thread.id,
-    role: "system",
-    content: `Applied ${selected.length} suggested profile update${selected.length === 1 ? "" : "s"}.`,
-  });
-
+  if (result.rows.length !== 1) return notAvailable();
   revalidatePath("/dashboard");
-  return { ok: true, status: "applied_selection" as const };
+  return {
+    ok: true,
+    status: "applied_selection" as const,
+    appliedCount: selection.selectedPaths.length,
+    identityConfirmed: selection.requiresIdentityConfirmation,
+  };
 }
 
 export async function discardEnrichmentDraft(leadId: string, draftId: string) {
+  const actor = await requireActor("agent");
   await ensureDbSchema();
-  const buyer = await db.query.buyers.findFirst({
-    where: eq(buyers.id, leadId),
-  });
-  if (!buyer) return { ok: false, status: "missing_buyer" as const };
-
-  const draft = buyer.enrichmentDraft;
-  if (!draft || draft.draftId !== draftId) {
-    return { ok: false, status: "missing_draft" as const };
+  if (
+    typeof leadId !== "string" ||
+    leadId.length > 128 ||
+    typeof draftId !== "string" ||
+    draftId.length > 128
+  ) {
+    return notAvailable();
   }
-
-  await db
-    .update(buyers)
-    .set({
-      enrichmentStatus: "idle",
-      enrichmentDraft: null,
-      updatedAt: new Date(),
-    })
-    .where(eq(buyers.id, leadId));
-
-  const thread = await ensureEnrichmentThread(leadId);
-  await db.insert(messages).values({
-    threadId: thread.id,
-    role: "system",
-    content: "Discarded the proposed enrichment changes.",
+  const buyer = await requireBuyerAccess({
+    actor,
+    buyerId: leadId,
+    permission: "mutate",
   });
+  const draft = buyer.enrichmentDraft;
+  if (
+    buyer.enrichmentStatus !== "needs_confirmation" ||
+    !draft ||
+    draft.status !== "needs_confirmation" ||
+    draft.draftId !== draftId
+  ) {
+    return notAvailable();
+  }
+  const thread = await findEnrichmentThread(leadId);
 
+  const result = await db.execute<{ id: string }>(sql`
+WITH discarded AS (
+  UPDATE ${buyers}
+  SET enrichment_status = 'idle', enrichment_draft = NULL, updated_at = now()
+  WHERE id = ${leadId}::uuid
+    AND workspace_id = ${actor.workspaceId}::uuid
+    AND (${actor.role === "admin"} OR owner_user_id = ${actor.userId}::uuid)
+    AND enrichment_status = 'needs_confirmation'
+    AND enrichment_draft->>'draftId' = ${draftId}
+  RETURNING id
+), audit_message AS (
+  INSERT INTO ${messages} (thread_id, role, content)
+  SELECT ${thread?.id ?? null}::uuid, 'system', 'Discarded the proposed enrichment changes.'
+  FROM discarded
+  WHERE ${thread?.id ?? null}::uuid IS NOT NULL
+)
+SELECT id FROM discarded;
+`);
+
+  if (result.rows.length !== 1) return notAvailable();
   revalidatePath("/dashboard");
   return { ok: true, status: "discarded" as const };
 }

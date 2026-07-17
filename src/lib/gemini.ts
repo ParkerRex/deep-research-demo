@@ -1,5 +1,11 @@
 import type { Schema } from "@google/genai";
 import { getGeminiRequestAuthHeaders } from "@/lib/gcpAuth";
+import {
+  assertBoundedJson,
+  assertBoundedText,
+  OperationControlError,
+  operationTimeoutSignal,
+} from "@/lib/security/operations";
 
 export const GEMINI_MODEL = "gemini-2.5-flash";
 
@@ -42,8 +48,16 @@ export async function geminiGenerateContent(
   text: string;
   raw: unknown;
 }> {
-  const auth = await getGeminiRequestAuthHeaders();
-
+  if (args.model !== GEMINI_MODEL) {
+    throw new OperationControlError("invalid_input");
+  }
+  if (args.systemInstruction) {
+    assertBoundedText(args.systemInstruction, 16_384);
+  }
+  assertBoundedJson(args.contents, 65_536);
+  if (args.generationConfig) {
+    assertBoundedJson(args.generationConfig, 32_768);
+  }
   const contents: GeminiContent[] =
     typeof args.contents === "string"
       ? [{ role: "user", parts: [{ text: args.contents }] }]
@@ -64,29 +78,40 @@ export async function geminiGenerateContent(
     body.generationConfig = args.generationConfig;
   }
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      args.model,
-    )}:generateContent`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...auth.headers,
+  const serializedBody = assertBoundedJson(body, 98_304);
+
+  try {
+    const auth = await getGeminiRequestAuthHeaders();
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        args.model,
+      )}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...auth.headers,
+        },
+        body: serializedBody,
+        signal: operationTimeoutSignal(args.abortSignal),
       },
-      body: JSON.stringify(body),
-      signal: args.abortSignal,
-    },
-  );
-
-  if (!res.ok) {
-    const errText = await res.text().catch(() => "");
-    throw new Error(
-      `Gemini generateContent failed (${res.status}): ${errText}`,
     );
-  }
 
-  const json = (await res.json()) as unknown;
-  const text = extractCandidateText(json) ?? "";
-  return { text, raw: json };
+    if (!res.ok) {
+      console.error("[gemini] generateContent failed", { status: res.status });
+      throw new OperationControlError("provider_failed");
+    }
+
+    const json = (await res.json()) as unknown;
+    assertBoundedJson(json, 131_072);
+    const text = extractCandidateText(json) ?? "";
+    if (text) assertBoundedText(text, 65_536);
+    return { text, raw: json };
+  } catch (error) {
+    if (error instanceof OperationControlError) throw error;
+    console.error("[gemini] request failed", {
+      code: error instanceof DOMException ? error.name : "request_failed",
+    });
+    throw new OperationControlError("provider_failed");
+  }
 }

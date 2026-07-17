@@ -104,17 +104,9 @@ export function getBackfillFromDeepResearchReport(args: {
   return { firstName, lastName, verdictYes };
 }
 
-export function shouldBackfillBuyerName(args: {
+export function shouldBackfillBuyerName(_args: {
   currentFirstName: string;
   currentLastName: string;
 }) {
-  const fn = args.currentFirstName.trim();
-  const ln = args.currentLastName.trim();
-  const looksLikeEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fn);
-  return (
-    fn === "Researching..." ||
-    fn === "" ||
-    looksLikeEmail ||
-    (fn === "Unknown" && ln === "")
-  );
+  return false;
 }

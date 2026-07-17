@@ -1,4 +1,6 @@
 import { GoogleAuth } from "google-auth-library";
+import { readAppConfig } from "@/config/env";
+import { OperationControlError } from "@/lib/security/operations";
 
 const SCOPES = [
   "https://www.googleapis.com/auth/cloud-platform",
@@ -11,6 +13,11 @@ type ServiceAccountJson = {
 };
 
 function readServiceAccountJson(): ServiceAccountJson | null {
+  try {
+    if (readAppConfig().aiProviderMode === "disabled") return null;
+  } catch {
+    throw new OperationControlError("disabled");
+  }
   const base64 = process.env.GOOGLE_SERVICE_ACCOUNT_JSON_BASE64;
   const raw = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
 
@@ -23,7 +30,12 @@ function readServiceAccountJson(): ServiceAccountJson | null {
 
   if (!jsonString) return null;
 
-  const parsed = JSON.parse(jsonString) as Partial<ServiceAccountJson>;
+  let parsed: Partial<ServiceAccountJson>;
+  try {
+    parsed = JSON.parse(jsonString) as Partial<ServiceAccountJson>;
+  } catch {
+    throw new OperationControlError("disabled");
+  }
   if (!parsed.client_email || !parsed.private_key) return null;
 
   return {
@@ -54,9 +66,7 @@ export async function getGeminiRequestAuthHeaders(): Promise<{
 
   const token = await getGoogleOAuthAccessToken();
   if (!token) {
-    throw new Error(
-      "Missing OAuth credentials. Set GOOGLE_SERVICE_ACCOUNT_JSON(_BASE64). API keys are not supported in this app.",
-    );
+    throw new OperationControlError("disabled");
   }
 
   return {

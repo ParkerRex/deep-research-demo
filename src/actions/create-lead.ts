@@ -5,11 +5,24 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { ensureDbSchema } from "@/db/ensure";
 import { buyers, messages, threads, timelineEvents } from "@/db/schema";
-import {
-  getBackfillFromDeepResearchReport,
-  shouldBackfillBuyerName,
-} from "@/lib/deepResearchReport";
+import { shouldBackfillBuyerName } from "@/lib/deepResearchReport";
 import { getGeminiRequestAuthHeaders } from "@/lib/gcpAuth";
+import { requireActor } from "@/lib/security/auth";
+import {
+  buyerAccessWhere,
+  requireBuyerAccess,
+} from "@/lib/security/authorization";
+import {
+  assertBoundedJson,
+  assertBoundedText,
+  beginOperation,
+  completeOperation,
+  createOperationKey,
+  failOperation,
+  type OperationHandle,
+  operationTimeoutSignal,
+  recordOperationFailure,
+} from "@/lib/security/operations";
 
 // Initial prompt content from prompts/deep-research.md
 const DEEP_RESEARCH_PROMPT = `
@@ -126,29 +139,17 @@ function createPlaceholderEmail(args: { firstName: string; lastName: string }) {
   return `${base}+${nonce}@no-email.invalid`;
 }
 
-function formatDeepResearchAuthHint(message: string) {
-  // Make the most common Vertex/OAuth setup issues actionable in the UI/logs.
-  if (
-    message.includes("SERVICE_DISABLED") ||
-    message.includes("generativelanguage.googleapis.com")
-  ) {
-    return `${message}\n\nAction: Enable the Generative Language API for your GCP project, then retry.`;
-  }
-  if (
-    message.includes("serviceusage.services.use") ||
-    message.includes("USER_PROJECT_DENIED")
-  ) {
-    return `${message}\n\nAction: Grant the service account roles/serviceusage.serviceUsageConsumer (serviceusage.services.use) on the billing project.`;
-  }
-  if (message.includes("ACCESS_TOKEN_SCOPE_INSUFFICIENT")) {
-    return `${message}\n\nAction: Ensure the OAuth token includes the generative-language scope.`;
-  }
-  return message;
-}
-
 async function createDeepResearchInteraction(input: string) {
+  assertBoundedText(input, 32_768);
   const auth = await getGeminiRequestAuthHeaders();
-
+  const body = assertBoundedJson(
+    {
+      input,
+      agent: "deep-research-pro-preview-12-2025",
+      background: true,
+    },
+    40_960,
+  );
   const res = await fetch(
     "https://generativelanguage.googleapis.com/v1beta/interactions",
     {
@@ -157,39 +158,28 @@ async function createDeepResearchInteraction(input: string) {
         "Content-Type": "application/json",
         ...auth.headers,
       },
-      body: JSON.stringify({
-        input,
-        agent: "deep-research-pro-preview-12-2025",
-        background: true,
-      }),
+      body,
+      signal: operationTimeoutSignal(),
     },
   );
-
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(
-      formatDeepResearchAuthHint(
-        `Deep Research create failed (${res.status}): ${body}`,
-      ),
-    );
+    console.error("[deep-research] create failed", { status: res.status });
+    throw new Error("Provider request failed");
   }
-
-  return (await res.json()) as InteractionResponse;
+  const response = (await res.json()) as InteractionResponse;
+  assertBoundedJson(response, 65_536);
+  assertBoundedText(response.id, 256);
+  return response;
 }
 
 export async function checkLeadEmail(rawEmail: string) {
-  await ensureDbSchema();
-  const email = rawEmail.trim().toLowerCase();
-  if (!email) return { exists: false };
-
-  const existingBuyer = await db.query.buyers.findFirst({
-    where: eq(buyers.email, email),
-  });
-
-  return { exists: Boolean(existingBuyer) };
+  await requireActor();
+  assertBoundedText(rawEmail, 254);
+  return { exists: false };
 }
 
 export async function createLead(formData: FormData) {
+  const actor = await requireActor();
   await ensureDbSchema();
   const emailValue = formData.get("email");
   const firstNameValue = formData.get("firstName");
@@ -207,10 +197,26 @@ export async function createLead(formData: FormData) {
   const listingAddress =
     typeof listingAddressValue === "string" ? listingAddressValue.trim() : "";
 
+  if (submittedEmail) assertBoundedText(submittedEmail, 254);
+  if (submittedFirstName) assertBoundedText(submittedFirstName, 100);
+  if (submittedLastName) assertBoundedText(submittedLastName, 100);
+  if (listingId) assertBoundedText(listingId, 128);
+  if (listingAddress) assertBoundedText(listingAddress, 500);
+
   const hasEmail = Boolean(submittedEmail);
   const hasFullName = Boolean(submittedFirstName && submittedLastName);
   if (!hasEmail && !hasFullName) {
     throw new Error("Email or full name is required");
+  }
+  if (hasEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(submittedEmail)) {
+    throw new Error("Invalid lead details");
+  }
+  if (
+    hasFullName &&
+    (!/^[\p{L}\p{M} .'-]+$/u.test(submittedFirstName) ||
+      !/^[\p{L}\p{M} .'-]+$/u.test(submittedLastName))
+  ) {
+    throw new Error("Invalid lead details");
   }
 
   const email = hasEmail
@@ -224,8 +230,15 @@ export async function createLead(formData: FormData) {
   // Prod 500s commonly happen here due to the unique constraint on buyers.email.
   // Make this idempotent: if the email already exists, reuse it and continue the flow.
   const existingBuyer = await db.query.buyers.findFirst({
-    where: eq(buyers.email, email),
+    where: and(eq(buyers.email, email), buyerAccessWhere(actor)),
   });
+  if (existingBuyer) {
+    await requireBuyerAccess({
+      actor,
+      buyerId: existingBuyer.id,
+      permission: "mutate",
+    });
+  }
 
   const alreadyExisted = Boolean(existingBuyer);
   const shouldUpdateBuyerName = Boolean(
@@ -287,6 +300,8 @@ export async function createLead(formData: FormData) {
     : await db
         .insert(buyers)
         .values({
+          workspaceId: actor.workspaceId,
+          ownerUserId: actor.userId,
           email,
           firstName: submittedFirstName || "Researching...", // Placeholder until we parse or user updates
           lastName: submittedLastName || "",
@@ -376,206 +391,81 @@ export async function createLead(formData: FormData) {
     });
   }
 
-  // For the demo: every submission triggers a fresh Deep Research run,
-  // even if the email already exists.
-  const shouldStartResearch = true;
-
-  if (shouldStartResearch) {
-    // Mark research as running so the dashboard can reflect it immediately.
-    if (newBuyer.researchProgress) {
-      const latestBuyer = await db.query.buyers.findFirst({
-        where: eq(buyers.id, newBuyer.id),
-        columns: { researchProgress: true },
-      });
-      const currentProgress =
-        latestBuyer?.researchProgress ?? newBuyer.researchProgress;
-
-      await db
-        .update(buyers)
-        .set({
-          researchProgress: {
-            ...currentProgress,
-            osint: "scanning",
-            gemini: "analyzing",
-            logs: [...currentProgress.logs, "Deep Research started"],
-          },
-          updatedAt: new Date(),
-        })
-        .where(eq(buyers.id, newBuyer.id));
-    }
-
-    // 3. Start Deep Research via the Interactions API (background task).
-    // Docs: https://ai.google.dev/gemini-api/docs/interactions?ua=deep-research#rest_1
-    try {
+  let operation: OperationHandle | undefined;
+  try {
+    operation = await beginOperation({
+      actor,
+      operation: "deep-research-start",
+      buyerId: newBuyer.id,
+      idempotencyKey: createOperationKey([
+        "deep-research-start",
+        actor.workspaceId,
+        newBuyer.id,
+      ]),
+      reserveUnits: 20,
+    });
+    if (!operation.replayed) {
       const filledPrompt = hasEmail
         ? DEEP_RESEARCH_PROMPT.replace("{{EMAIL}}", email)
         : DEEP_RESEARCH_NAME_PROMPT.replace(
             "{{NAME}}",
             `${submittedFirstName} ${submittedLastName}`.trim(),
           );
-
       const initialInteraction =
         await createDeepResearchInteraction(filledPrompt);
 
-      console.log("[deep-research] create interaction payload", {
-        buyerId: newBuyer.id,
-        email,
-        interactionId: initialInteraction.id,
+      console.info("[deep-research] interaction queued", {
         status: initialInteraction.status ?? "unknown",
         outputsCount: initialInteraction.outputs?.length ?? 0,
       });
-
       await db.insert(messages).values({
         threadId: researchThread.id,
         role: "system",
         content: `Deep Research started (interaction: ${initialInteraction.id}).`,
       });
 
-      if (newBuyer.researchProgress) {
-        const latestBuyer = await db.query.buyers.findFirst({
-          where: eq(buyers.id, newBuyer.id),
-          columns: { researchProgress: true },
-        });
-        const currentProgress =
-          latestBuyer?.researchProgress ?? newBuyer.researchProgress;
-
+      const currentProgress = newBuyer.researchProgress;
+      if (currentProgress) {
         await db
           .update(buyers)
           .set({
             researchProgress: {
               ...currentProgress,
-              logs: [...currentProgress.logs, "Deep Research queued"],
+              osint: "scanning",
+              gemini: "analyzing",
+              logs: [...currentProgress.logs, "Deep Research queued"].slice(
+                -80,
+              ),
             },
             updatedAt: new Date(),
           })
           .where(eq(buyers.id, newBuyer.id));
       }
-    } catch (error) {
-      console.error("Deep Research Error:", error);
-
-      // Still write something useful to the thread so the "research flow" feels alive in prod,
-      // even if Gemini auth/config is missing.
-      const demoFallback = `## Deep Research Report (Demo Fallback)
-
-This is a demo dossier generated to keep the workflow usable.
-
-### 1. Identity & Professional Profile
-- **Name:** ${`${newBuyer.firstName} ${newBuyer.lastName}`.trim() || "Unknown"}
-- **Email:** ${email}
-- **Likely profile:** high-intent inbound luxury buyer (email submitted via CMA unlock).
-
-### 2. Asset & Buying Power Signal
-- **Buying power:** Medium–High (inferred from funnel behavior; verify via follow-up questions).
-- **Primary indicators to validate:** employer, liquidity timeline, financing readiness.
-
-### 3. Household & Lifestyle Indicators
-- **Bedrooms likely needed:** 3–5 (ask about household size + guests).
-- **Location preference:** prioritize commute + lifestyle anchors.
-
-### 4. Authenticity Check
-- **Prank likelihood:** Low–Medium (depends on domain + response to first outreach).
-- **Next step:** send a 2-question qualifier email within 10 minutes.
-
-### 5. Executive Summary
-- **Verdict:** Proceed as qualified until disproven.
-- **Recommended approach:** brief, specific, 2-option CTA (tour vs off-market shortlist).`;
-
-      await db.insert(messages).values({
-        threadId: researchThread.id,
-        role: "model",
-        content: demoFallback,
+      await completeOperation(operation, {
+        interactionId: initialInteraction.id,
+        status: initialInteraction.status ?? "queued",
       });
-
-      // Ensure enrichment thread exists even when Deep Research falls back.
-      const existingEnrichmentThread = await db.query.threads.findFirst({
-        where: and(
-          eq(threads.buyerId, newBuyer.id),
-          eq(threads.title, "Profile Enrichment"),
-        ),
-      });
-      if (!existingEnrichmentThread) {
-        const [enrichmentThread] = await (async () => {
-          try {
-            return await db
-              .insert(threads)
-              .values({
-                buyerId: newBuyer.id,
-                title: "Profile Enrichment",
-                type: "enrichment",
-              })
-              .returning();
-          } catch {
-            // Back-compat: some DBs may not have the enum value yet.
-            return await db
-              .insert(threads)
-              .values({
-                buyerId: newBuyer.id,
-                title: "Profile Enrichment",
-                type: "chat",
-              })
-              .returning();
-          }
-        })();
-
-        await db.insert(messages).values({
-          threadId: enrichmentThread.id,
-          role: "system",
-          content:
-            "Dossier complete. Ready to enrich the lead record with structured updates.",
-        });
-      }
-
-      if (newBuyer.researchProgress) {
-        const latestBuyer = await db.query.buyers.findFirst({
-          where: eq(buyers.id, newBuyer.id),
-          columns: { researchProgress: true },
-        });
-        const currentProgress =
-          latestBuyer?.researchProgress ?? newBuyer.researchProgress;
-
-        await db
-          .update(buyers)
-          .set({
-            researchProgress: {
-              ...currentProgress,
-              gemini: "complete",
-              logs: [
-                ...currentProgress.logs,
-                `Deep Research unavailable: ${
-                  error instanceof Error ? error.message : String(error)
-                }`,
-                "Demo fallback dossier generated",
-              ],
-            },
-            updatedAt: new Date(),
-          })
-          .where(eq(buyers.id, newBuyer.id));
-      }
-
-      if (
-        shouldBackfillBuyerName({
-          currentFirstName: newBuyer.firstName,
-          currentLastName: newBuyer.lastName,
+    }
+  } catch (error) {
+    if (operation && !operation.replayed) {
+      await failOperation(operation, error);
+    }
+    recordOperationFailure("deep-research-start", error);
+    const currentProgress = newBuyer.researchProgress;
+    if (currentProgress) {
+      await db
+        .update(buyers)
+        .set({
+          researchProgress: {
+            ...currentProgress,
+            gemini: "pending",
+            logs: [...currentProgress.logs, "Deep Research unavailable"].slice(
+              -80,
+            ),
+          },
+          updatedAt: new Date(),
         })
-      ) {
-        const backfill = getBackfillFromDeepResearchReport({
-          email,
-          reportText: demoFallback,
-        });
-
-        await db
-          .update(buyers)
-          .set({
-            firstName: backfill.firstName,
-            lastName: backfill.lastName,
-            status:
-              backfill.verdictYes === true && newBuyer.status === "lead"
-                ? "qualified"
-                : newBuyer.status,
-            updatedAt: new Date(),
-          })
-          .where(eq(buyers.id, newBuyer.id));
-      }
+        .where(eq(buyers.id, newBuyer.id));
     }
   }
 

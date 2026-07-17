@@ -1,30 +1,13 @@
 import AgentDashboard from "@/components/AgentDashboard";
-import { db } from "@/db";
-import { ensureDbSchema } from "@/db/ensure";
+import { getAllBuyers } from "@/db/queries";
+import { requireActor } from "@/lib/security/auth";
 import type { Buyer, ClientIntent, LeadStatus, TimelineEvent } from "@/types";
 
 export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
-  await ensureDbSchema();
-  const buyersData = await db.query.buyers.findMany({
-    orderBy: (buyers, { desc }) => [desc(buyers.createdAt)],
-    with: {
-      threads: {
-        with: {
-          messages: {
-            orderBy: (messages, { asc }) => [asc(messages.createdAt)],
-          },
-        },
-      },
-      socialPosts: true,
-      familyMembers: true,
-      properties: true,
-      timelineEvents: {
-        orderBy: (events, { desc }) => [desc(events.createdAt)],
-      },
-    },
-  });
+  const actor = await requireActor();
+  const buyersData = await getAllBuyers(actor);
 
   const leads: Buyer[] = buyersData.map((b) => ({
     id: b.id,

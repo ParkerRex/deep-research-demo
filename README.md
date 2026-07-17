@@ -1,70 +1,76 @@
-## What is it
-A deep research demo for the real estate industry showing a homepage for the potential buyers and a dashboard page for the agent who can see their clients on the left side in a sidebar grouped by the status of their new lead and then a bunch of information. Information as they get enriched as they come through and then a timeline of all the actions that have happened with that lead. On the right side, you can use a little Cursor like copilot that streams in chats about what stuff you could generate. But off the bat, as soon as we get their email, we go and generate a dossier or basically a report. They got a bunch of research. And ping the agent and tell them what they should do.
+# Deep Research Demo
 
-## How it works
-Potential buyers go to a website, they see a listing that they're interested in for a house. They click on it to like it. Once they click "like it," it asks them to enter their email if they want a full CMA on the back end for the realtor. That kicks off a deep research that uses a mix of OSINT tools and Gemini data.
+An experimental real-estate lead workflow built with Next.js 16, React 19,
+Drizzle ORM, PostgreSQL, and Gemini. It demonstrates lead capture, a research
+dossier, enrichment suggestions, and an agent-facing copilot.
 
-## Requirements:
-### Buyer:
-- [x] Funnel for site with listings
-- [x] Enter email/phone number
-- [ ] Fills out the fields if posssible
-- [ ] Uses nonce so they dont have to enter anything to begin with
-### Seller:
-- [ ] Creates a research dossier about that lead
-  - [ ] First, Last
-  - [ ] Spouse
-  - [ ] Place of work
-  - [ ] Current properties
-  - [ ] First time buyer?
-  - [ ] Associated businesses
-  - [ ] OSINT flexxxxx
-  - [ ] Generate a signal based on assets (do they got it like that?)
-  - [ ] # of Kids, kids ages to assume BR / BR
-  - [ ] Current schooling
-  - [ ] Social
-    - [ ] Recent posts
-    - [ ] Scan these to see where they go
+This repository is a demonstration, not a production CRM. It processes sample
+personal data and can call a paid external AI provider when explicitly placed
+in live mode. Use synthetic data and an isolated database for development,
+tests, and previews. Read [Demo safety](docs/demo-safety.md) and
+[Privacy](PRIVACY.md) before deploying it.
 
-## Non-Functional Requirements
-- Needs to look modern af (XAI site)
-- Needs to be fast
-- Needs to work on phone
-- INclude the 2 C's for each lead (compliment, common ground)
-- Figure out how to meet 4-15 new ppl
-- figure out how to msg them right after iwthin 7.5 mins
+## Quick start
 
-## Appetite
-2d, 1d functionality, 1d fashion
+Requirements:
 
-## Tech
-- Next.js 15 (App Router)
-- Drizzle ORM + PostgreSQL
-- Tailwind CSS
+- Bun 1.3.14
+- PostgreSQL or a Neon development database
+- Chromium for Playwright tests
 
-## Database Setup
+Install and configure the project:
 
-1. **Install Dependencies**
-```bash
-bun install
+```sh
+bun install --frozen-lockfile
+cp .env.example .env.local
+bunx drizzle-kit migrate
+bun run dev
 ```
 
-2. **Configure Neon**
-Create a Neon Postgres database and set your environment variables in `.env.local`:
-```bash
-# Used by the app at runtime (Neon connection string)
-DATABASE_URL=postgresql://<user>:<password>@<host>/<db>?sslmode=require
+Open <http://localhost:3000>. The checked-in environment example defaults to
+synthetic mode and contains no usable credentials. Set the database URLs to a
+database created only for local development.
 
-# Preferred for drizzle-kit (direct/unpooled connection string for schema push/migrations)
-DATABASE_URL_UNPOOLED=postgresql://<user>:<password>@<host>/<db>?sslmode=require
+Google credentials are required only for deliberate live-provider testing.
+Do not add them to pull-request CI or preview deployments.
+
+## Checks
+
+```sh
+bunx biome ci .
+bunx tsc --noEmit
+bun run test:unit
+bun run build
+bunx playwright test
+bun audit --audit-level=high
+bun scripts/check-licenses.ts
 ```
 
-3. **Push Schema**
-Apply the schema to your Neon database:
-```bash
-bunx drizzle-kit push
-```
+Playwright requires an isolated migrated test database. Set `APP_ENV=test`,
+`DATA_POLICY_MODE=synthetic`, `DATABASE_DATA_CLASS=synthetic`,
+`AI_PROVIDER_MODE=disabled`, and `E2E_OPERATIONS_ENABLED=true` only for
+that test process. See
+[Development](docs/development.md) for the complete setup.
 
-4. **Development**
-Queries are located in `src/db/queries.ts`. Schema definitions are in `src/db/schema/`.
+## Documentation
 
+- [Architecture](docs/architecture.md)
+- [Data flow](docs/data-flow.md)
+- [Development](docs/development.md)
+- [Environment variables](docs/environment.md)
+- [Demo safety](docs/demo-safety.md)
+- [Provenance inventory](docs/provenance.md)
+- [Security policy](SECURITY.md)
+- [Contributing](CONTRIBUTING.md)
+
+## Publication status
+
+Making a source repository public is not the same as approving a hosted
+service. Before publication, maintainers must complete the provenance, privacy,
+full-history secret scan, dependency-license, and security gates documented in
+this repository. A successful CI run is not legal or privacy approval.
+
+## License
+
+The source is offered under the [Apache License 2.0](LICENSE), subject to the
+third-party rights documented in [Third-party notices](THIRD_PARTY_NOTICES.md).
