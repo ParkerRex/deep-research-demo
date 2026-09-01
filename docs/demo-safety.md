@@ -12,7 +12,7 @@ research product.
   `AI_PROVIDER_MODE=disabled`. Use `synthetic-only` only for an explicit
   provider-integration test with a deterministic synthetic adapter.
 - Keep `E2E_OPERATIONS_ENABLED=false` except inside an isolated E2E process.
-- Do not configure Google credentials in CI or preview environments.
+- Do not configure Google credentials in automated tests or preview environments.
 - Never copy a production database into a demo or test environment.
 
 ## External provider risk
@@ -36,7 +36,7 @@ deletion, and legal review before real people use them. See
 Before making the repository public:
 
 - Complete the provenance inventory and resolve every unverified item.
-- Run the manual publication workflow, including a full-history Gitleaks scan.
+- Run the local publication checks, including full-history Gitleaks and PII scans.
 - Rotate any credential ever committed before considering history rewriting.
 - Pass dependency audit and license-policy checks.
 - Confirm security controls and synthetic preview behavior.
@@ -46,7 +46,7 @@ Before hosting a public demo:
 - Complete a deployment-specific security and privacy review.
 - Configure authentication, object-level authorization, rate limiting, abuse
   controls, retention, and deletion.
-- Confirm production, preview, and CI secrets are separately scoped.
+- Confirm production, preview, and test secrets are separately scoped.
 - Publish operator contact and provider disclosures.
 
 These are publication gates. Their presence in documentation is not evidence

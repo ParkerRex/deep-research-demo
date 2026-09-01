@@ -108,7 +108,7 @@ payloads, leases, and timeouts. Real-person mode additionally requires an
 external privacy review record and approved notice version.
 
 Start with [Environment variables](docs/environment.md) and [Demo
-safety](docs/demo-safety.md). Never add provider credentials to pull-request CI
+safety](docs/demo-safety.md). Never add provider credentials to automated tests
 or preview deployments.
 
 ## Verify the project
@@ -128,9 +128,9 @@ bunx playwright install chromium
 bun run test:e2e
 ```
 
-Repository publication additionally runs full-history PII and Gitleaks scans.
-See [Development](docs/development.md) for the isolated E2E setup and CI secret
-contract.
+Before publishing the repository, run the full-history PII and Gitleaks scans
+locally. See [Development](docs/development.md) for the isolated E2E setup and
+local verification commands.
 
 ## Safety model
 
@@ -154,7 +154,7 @@ security, privacy, legal, and provider review.
 | [Architecture](docs/architecture.md) | Components, trust boundaries, and runtime responsibilities |
 | [Authentication](docs/authentication.md) | Sessions, roles, login throttling, and ownership rollout |
 | [Data flow](docs/data-flow.md) | What moves between the browser, server, database, and provider |
-| [Development](docs/development.md) | Setup, migrations, browser tests, and automation |
+| [Development](docs/development.md) | Setup, migrations, browser tests, and local verification |
 | [Environment variables](docs/environment.md) | Complete configuration contract |
 | [Demo safety](docs/demo-safety.md) | Synthetic defaults and prohibited deployment assumptions |
 | [Privacy](PRIVACY.md) | Retention, deletion, export, and operator obligations |

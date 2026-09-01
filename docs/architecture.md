@@ -27,8 +27,8 @@ provider credentials. Credentials must never be serialized into client
 components or exposed through `NEXT_PUBLIC_` variables.
 
 PostgreSQL is the system of record for leads, messages, research results, and
-timeline events. Database credentials must be scoped to one environment. CI and
-preview databases must never share credentials or data with production.
+timeline events. Database credentials must be scoped to one environment. Test
+and preview databases must never share credentials or data with production.
 
 Google Gemini is an optional external processor. Live mode requires explicit
 credentials and may incur cost. Synthetic mode must select a deterministic
@@ -37,12 +37,12 @@ provider implementation that performs no external AI request.
 ## Execution modes
 
 - Local development: synthetic by default, isolated developer database
-- Pull-request CI: synthetic provider, ephemeral PostgreSQL service, test
+- Local test suite: synthetic provider, isolated PostgreSQL database, test
   routes enabled only for the Playwright process
 - Preview: synthetic provider, dedicated non-production database, test routes
   disabled
 - Live provider testing: explicit opt-in, isolated database, authorized Google
-  project, never a fork or pull-request workflow
+  project, never an automated test or preview environment
 
 `APP_ENV`, `DATA_POLICY_MODE`, `DATABASE_DATA_CLASS`, `AI_PROVIDER_MODE`, and
 the explicit operation gates make these boundaries visible. Deployment

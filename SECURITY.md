@@ -23,6 +23,6 @@ eligible for security fixes. There are no supported production releases yet.
 ## Security boundaries
 
 The project is a demonstration and is not approved for production personal
-data. Preview and CI environments must use synthetic data, an isolated
+data. Preview and test environments must use synthetic data, an isolated
 database, and no live AI-provider credentials. See [Demo safety](docs/demo-safety.md)
 and [Privacy](PRIVACY.md).

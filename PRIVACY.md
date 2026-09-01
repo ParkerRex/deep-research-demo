@@ -17,7 +17,7 @@ obtain any required consent before accepting real personal data.
 - Normal application and infrastructure logs
 
 Some of these categories may be sensitive. Do not enter real personal data in
-development, tests, CI, or previews.
+development, tests, or previews.
 
 ## Where data can go
 
@@ -28,7 +28,7 @@ request metadata through its hosting and database providers. The deployer is
 responsible for identifying its processors, regions, terms, and transfer
 mechanisms.
 
-Synthetic mode must not call a live AI provider. Preview and CI deployments
+Synthetic mode must not call a live AI provider. Preview and test environments
 must use a dedicated synthetic database and must not contain Google or
 production database credentials.
 

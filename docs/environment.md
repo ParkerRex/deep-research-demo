@@ -7,13 +7,13 @@ single environment.
 ## Policy controls
 
 - `APP_ENV`: `development`, `test`, `preview`, or `production`. Set it
-  explicitly in CI and hosting rather than relying only on `NODE_ENV`.
+  explicitly in tests and hosting rather than relying only on `NODE_ENV`.
 - `DATA_POLICY_MODE`: `synthetic` or `approved-real-person`. Test and preview
   environments require `synthetic`.
 - `DATABASE_DATA_CLASS`: `synthetic` or `personal`. Test and preview
   environments require `synthetic`.
 - `AI_PROVIDER_MODE`: `disabled`, `synthetic-only`, or
-  `approved-real-person`. CI and preview use `disabled`. `synthetic-only` is an
+  `approved-real-person`. Tests and previews use `disabled`. `synthetic-only` is an
   explicit opt-in for deterministic provider-integration tests.
 - `REAL_PERSON_PROFILING_ENABLED`: explicit boolean gate. Defaults to `false`.
   Approved real-person mode requires it to be `true`.
@@ -91,7 +91,7 @@ production. A synthetic database must contain no copied production records.
 - `GOOGLE_CLOUD_USER_PROJECT`: compatibility fallback for the billing project.
 
 Google credentials are allowed only for explicitly approved live-provider
-testing or deployment. They must be absent from pull-request CI and previews.
+testing or deployment. They must be absent from automated tests and previews.
 Never expose these values to the browser, commit them, or print them in logs.
 
 The privacy review values record a human decision made outside the codebase.

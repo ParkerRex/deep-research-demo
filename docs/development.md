@@ -43,7 +43,7 @@ bun scripts/check-licenses.ts
 ```
 
 The root `package.json` should expose `license:check` as
-`bun scripts/check-licenses.ts` so local and CI commands remain aligned.
+`bun scripts/check-licenses.ts` so the documented commands remain aligned.
 
 ## Browser tests
 
@@ -77,7 +77,7 @@ Use `AI_PROVIDER_MODE=disabled` for the normal browser suite. Set it to
 synthetic adapter.
 
 The token authenticates test-only seed and cleanup operations. It is not an
-application session secret. Use a unique CI secret and do not reuse it outside
+application session secret. Use a unique test secret and do not reuse it outside
 the synthetic test environment.
 
 ## Live-provider development
@@ -97,29 +97,35 @@ PRIVACY_NOTICE_VERSION=approved-notice-version
 
 Do not use this mode until the deployment has an accountable operator, legal
 basis, privacy notice, retention policy, access controls, and provider review.
-CI and previews must never use it.
+Automated tests and previews must never use it.
 The review ID and notice version refer to external, authorized records. Code
 and configuration cannot supply or infer that legal/privacy decision.
 
-## Repository automation
+## Local verification
 
-Configure these GitHub secrets with credentials for a dedicated database that
-contains synthetic data only:
+GitHub Actions and Dependabot version updates are intentionally disabled for
+this repository. Run the main verification gate locally before pushing:
 
-- `E2E_DATABASE_URL`
-- `E2E_DATABASE_URL_UNPOOLED`
-- `E2E_OPERATIONS_TOKEN`
+```sh
+bun install --frozen-lockfile
+bun run verify
+```
 
-The E2E job does not run on untrusted fork code because fork workflows cannot
-receive these secrets. After review, maintainers can test the change from a
-trusted branch.
+Run the browser suite against a dedicated synthetic database using the settings
+above. Before publishing the repository, scan its complete history for personal
+data and leaked credentials:
 
-Create an `oss-publication` GitHub environment with required reviewers. Scope
-the synthetic E2E secrets to it for the manual publication gate. Protect the
-default branch with required `Quality, unit tests, and build`, `Synthetic E2E`,
-`Dependency audit and license policy`, `Dependency review`, `Gitleaks`, and
-`JavaScript and TypeScript` checks; require review and resolved conversations;
-and disallow force pushes.
+```sh
+bun run pii:history
+docker run --rm \
+  --volume "$PWD:/repo:ro" \
+  --workdir /repo \
+  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+  git --no-banner --redact --config .gitleaks.toml --log-opts="--all" .
+```
+
+An authorized owner must still complete the license, provenance, privacy, and
+security reviews described in the publication checklist.
 
 Preview hosting must set `APP_ENV=preview`, use a dedicated synthetic database,
 keep provider mode disabled, and contain no Google or production database

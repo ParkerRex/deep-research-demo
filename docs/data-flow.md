@@ -42,9 +42,9 @@ an explicit test flag, synthetic data mode, a non-production runtime, and the
 same authorization expected by the scenario. They must return not found or
 forbidden in production and previews.
 
-CI uses an ephemeral PostgreSQL service. Previews use a separate synthetic
-database with scoped credentials. Neither may receive Google credentials or a
-production database URL.
+Browser tests use a dedicated synthetic PostgreSQL database. Previews use a
+separate synthetic database with scoped credentials. Neither may receive Google
+credentials or a production database URL.
 
 ## Logs and observability
 
